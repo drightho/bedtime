@@ -60,8 +60,8 @@ class ControlBoxTest {
 
     @After
     fun tearDown() {
-        ControlBox.finishFullScreenApp()
         Bedtime.stopEverything()
+        ControlBox.finishFullScreenApp()
     }
 
     private fun assertLabels(dimming: Int, quiet: Int) {

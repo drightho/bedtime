@@ -249,6 +249,7 @@ object ControlBox {
     fun startFullScreenApp() {
         // Otherwise SystemUI shows its one-time "Viewing full screen" hint with a scrim over the app.
         Bedtime.shell("settings put secure immersive_mode_confirmations confirmed")
+        fullScreenAppStarted = true
         context.startActivity(testAppIntent())
         assertNotNull(
             "the full-screen test app did not come to the front",
@@ -257,10 +258,20 @@ object ControlBox {
         Thread.sleep(SETTLE_MS)
     }
 
+    /**
+     * Finishes the test app if this test started it. Call it AFTER Bedtime.stopEverything():
+     * starting the finishing activity while MainActivity is open would resume MainActivity
+     * again, whose onResume starts the service again (#123).
+     */
     fun finishFullScreenApp() {
+        if (!fullScreenAppStarted) return
+        fullScreenAppStarted = false
         context.startActivity(testAppIntent().putExtra(FullScreenTestActivity.EXTRA_FINISH, true))
         device.wait(Until.gone(By.pkg(TEST_PKG)), 5_000)
+        device.pressHome()
     }
+
+    private var fullScreenAppStarted = false
 
     /** The test app's "touches=N stops=N" text, readable when nothing covers it. */
     fun fullScreenAppStatus(): String? =
