@@ -179,32 +179,41 @@ fi
 
 # ================================================================= (c) JVM unit tests
 section "(c) ./gradlew test passes at least one sample JVM unit test"
-# Parses JUnit XML results: requires >= $2 tests, no failures/errors;
-# optional $3.. = test class ("pkg.Class") or test ("pkg.Class#method") that must be present.
+# Parses JUnit XML results under $1. OK when:
+#   - at least $2 tests actually RAN (skipped tests do not count),
+#   - no test failed or errored,
+#   - every required test in $3.. ("pkg.Class#method", or "pkg.Class" meaning at least one
+#     test of that class) is present and PASSED (a skipped test is not passed).
 junit_ok() {
     python3 -I - "$@" <<'PY'
 import glob, sys, xml.etree.ElementTree as ET
 root, minimum = sys.argv[1], int(sys.argv[2])
 need = sys.argv[3:]
-tests = bad = 0
-seen = set()
+ran = skipped = bad = 0
+passed, classes = set(), set()
 for f in glob.glob(root + "/**/*.xml", recursive=True):
     try:
         t = ET.parse(f).getroot()
     except ET.ParseError:
         continue
     for case in t.iter("testcase"):
-        tests += 1
-        seen.add(case.get("classname"))
-        seen.add(f'{case.get("classname")}#{case.get("name")}')
+        cls, name = case.get("classname"), case.get("name")
+        classes.add(cls)
+        if case.find("skipped") is not None:
+            skipped += 1
+            print("skipped:", f"{cls}#{name}")
+            continue
+        ran += 1
         if case.find("failure") is not None or case.find("error") is not None:
             bad += 1
-            print("failed:", case.get("classname"), case.get("name"))
-missing = [n for n in need if n not in seen]
-print(f"tests={tests} failed={bad} classes={sorted(c for c in seen if '#' not in c)}"
-      + (f" missing={missing}" if missing else ""))
-ok = tests >= minimum and bad == 0 and not missing
-sys.exit(0 if ok else 1)
+            print("failed:", f"{cls}#{name}")
+            continue
+        passed.add(cls)
+        passed.add(f"{cls}#{name}")
+not_passed = [n for n in need if n not in passed]
+print(f"ran={ran} skipped={skipped} failed={bad} classes={sorted(classes)}"
+      + (f" not-passed={not_passed}" if not_passed else ""))
+sys.exit(0 if ran >= minimum and bad == 0 and not not_passed else 1)
 PY
 }
 if [[ -x "$SRC/gradlew" ]]; then
@@ -216,9 +225,9 @@ if [[ -x "$SRC/gradlew" ]]; then
         tail -20 "$LOGDIR/test.log" | sed 's/^/      /'
     fi
     if out="$(junit_ok "$SRC/app/build/test-results" 1 2>&1)"; then
-        pass c "at least one JVM unit test ran and none failed ($out)"
+        pass c "at least one JVM unit test ran (not skipped) and none failed ($out)"
     else
-        fail c "at least one JVM unit test ran and none failed ($out)"
+        fail c "at least one JVM unit test ran (not skipped) and none failed ($out)"
     fi
 else
     fail c "./gradlew test (not run: no gradlew)"
@@ -480,7 +489,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         info "uiautomator: \"Bedtime\" not found on screen (informational)"
     fi
 
-    section "(f)+(g) ./gradlew connectedDebugAndroidTest on $AVD ($SERIAL)"
+    section "(f)+(g)+(b) ./gradlew connectedDebugAndroidTest on $AVD ($SERIAL)"
     if [[ -x "$SRC/gradlew" ]]; then
         rm -rf "$SRC/app/build/outputs/androidTest-results"
         if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connectedDebugAndroidTest.log" 2>&1; then
@@ -496,14 +505,23 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         else
             fail f "instrumented tests ran, none failed, incl. $PKG_TEST ($out)"
         fi
-        if out="$(junit_ok "$RES" 1 "$APP_ID.MainScreenTest" 2>&1)"; then
-            pass g "MainScreenTest (\"Bedtime\" displayed and centred in the real MainActivity) passed"
+        for t in MainScreenTest#mainScreen_showsBedtimeText MainScreenTest#bedtimeText_isCentredOnScreen; do
+            if out="$(junit_ok "$RES" 1 "$APP_ID.$t" 2>&1)"; then
+                pass g "$t passed (real MainActivity shows \"Bedtime\", displayed/centred)"
+            else
+                fail g "$t passed, not skipped ($(tail -1 <<<"$out"))"
+            fi
+        done
+        LABEL_TEST="$APP_ID.PackageNameInstrumentedTest#appLabel_isBedtime"
+        if out="$(junit_ok "$RES" 1 "$LABEL_TEST" 2>&1)"; then
+            pass b "$LABEL_TEST passed (app label is \"Bedtime\" at runtime)"
         else
-            fail g "MainScreenTest (\"Bedtime\" displayed and centred in the real MainActivity) passed ($out)"
+            fail b "$LABEL_TEST passed, not skipped ($(tail -1 <<<"$out"))"
         fi
     else
         fail f "./gradlew connectedDebugAndroidTest (not run: no gradlew)"
         fail g "MainScreenTest (not run: no gradlew)"
+        fail b "PackageNameInstrumentedTest#appLabel_isBedtime (not run: no gradlew)"
     fi
 fi
 
