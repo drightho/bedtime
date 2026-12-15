@@ -180,12 +180,12 @@ fi
 # ================================================================= (c) JVM unit tests
 section "(c) ./gradlew test passes at least one sample JVM unit test"
 # Parses JUnit XML results: requires >= $2 tests, no failures/errors;
-# optional $3 = test class that must be present with no failures.
+# optional $3.. = test class ("pkg.Class") or test ("pkg.Class#method") that must be present.
 junit_ok() {
     python3 -I - "$@" <<'PY'
 import glob, sys, xml.etree.ElementTree as ET
 root, minimum = sys.argv[1], int(sys.argv[2])
-need = sys.argv[3] if len(sys.argv) > 3 else None
+need = sys.argv[3:]
 tests = bad = 0
 seen = set()
 for f in glob.glob(root + "/**/*.xml", recursive=True):
@@ -196,11 +196,14 @@ for f in glob.glob(root + "/**/*.xml", recursive=True):
     for case in t.iter("testcase"):
         tests += 1
         seen.add(case.get("classname"))
+        seen.add(f'{case.get("classname")}#{case.get("name")}')
         if case.find("failure") is not None or case.find("error") is not None:
             bad += 1
             print("failed:", case.get("classname"), case.get("name"))
-print(f"tests={tests} failed={bad} classes={sorted(seen)}")
-ok = tests >= minimum and bad == 0 and (need is None or need in seen)
+missing = [n for n in need if n not in seen]
+print(f"tests={tests} failed={bad} classes={sorted(c for c in seen if '#' not in c)}"
+      + (f" missing={missing}" if missing else ""))
+ok = tests >= minimum and bad == 0 and not missing
 sys.exit(0 if ok else 1)
 PY
 }
@@ -487,10 +490,11 @@ if [[ "$DEVICE_OK" == 1 ]]; then
             tail -20 "$LOGDIR/connectedDebugAndroidTest.log" | sed 's/^/      /'
         fi
         RES="$SRC/app/build/outputs/androidTest-results/connected"
-        if out="$(junit_ok "$RES" 1 2>&1)"; then
-            pass f "at least one instrumented test ran and none failed ($out)"
+        PKG_TEST="$APP_ID.PackageNameInstrumentedTest#appContext_hasBedtimePackageName"
+        if out="$(junit_ok "$RES" 1 "$PKG_TEST" 2>&1)"; then
+            pass f "instrumented tests ran, none failed, incl. $PKG_TEST ($out)"
         else
-            fail f "at least one instrumented test ran and none failed ($out)"
+            fail f "instrumented tests ran, none failed, incl. $PKG_TEST ($out)"
         fi
         if out="$(junit_ok "$RES" 1 "$APP_ID.MainScreenTest" 2>&1)"; then
             pass g "MainScreenTest (\"Bedtime\" displayed and centred in the real MainActivity) passed"
