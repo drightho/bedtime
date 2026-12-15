@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Bedtime" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- MainActivity: see-through window with no scrim, so the control box card is drawn over the app behind. -->
+    <style name="Theme.Bedtime.ControlBox">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowContentOverlay">@null</item>
+    </style>
 </resources>

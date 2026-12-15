@@ -2,24 +2,30 @@ package theawesomes.bedtime
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Process-wide Dimming and Quiet levels (story #124).
- *
- * DESIGN STUB added by the tester so the #124 tests compile: the API is the one agreed in the
- * story; the bodies are NOT implemented (the setters do nothing, there is no clamping and no
- * reset at start). The dev replaces the bodies and keeps the signatures.
+ * Process-wide Dimming and Quiet levels (story #124), 1..10: level L means L x 10% of the
+ * original brightness or volume, so 10 is no change. Kept in memory only and reset to 10
+ * by [BedtimeService] each time Bedtime starts. The effects (#126, #128) collect them.
  */
 object Levels {
-    private val dimmingState = MutableStateFlow(10)
-    private val quietState = MutableStateFlow(10)
+    const val MIN = 1
+    const val MAX = 10
 
-    val dimming: StateFlow<Int> = dimmingState
-    val quiet: StateFlow<Int> = quietState
+    private val dimmingState = MutableStateFlow(MAX)
+    private val quietState = MutableStateFlow(MAX)
 
-    @Suppress("UNUSED_PARAMETER")
-    fun setDimming(level: Int) { /* TODO(#124): clamp to 1..10 and publish */ }
+    val dimming: StateFlow<Int> = dimmingState.asStateFlow()
+    val quiet: StateFlow<Int> = quietState.asStateFlow()
 
-    @Suppress("UNUSED_PARAMETER")
-    fun setQuiet(level: Int) { /* TODO(#124): clamp to 1..10 and publish */ }
+    fun setDimming(level: Int) { dimmingState.value = level.coerceIn(MIN, MAX) }
+
+    fun setQuiet(level: Int) { quietState.value = level.coerceIn(MIN, MAX) }
+
+    /** Both levels back to 10 (no change); called when Bedtime starts. */
+    fun reset() {
+        setDimming(MAX)
+        setQuiet(MAX)
+    }
 }

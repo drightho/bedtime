@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme()
@@ -37,4 +38,36 @@ fun BedtimeTheme(
         colorScheme = colorScheme,
         content = content,
     )
+}
+
+/**
+ * Fixed colours of the control box card (story #124 (f)), independent of dynamic colour and
+ * dark mode: every text and the sliders' thumb and active track have at least 7:1 contrast
+ * against [ControlBoxBackground] (white about 15:1, [ControlBoxAccent] about 10:1).
+ */
+val ControlBoxBackground = Color(0xFF1A2340)
+val ControlBoxText = Color(0xFFFFFFFF)
+val ControlBoxAccent = Color(0xFFFFCC80)
+val ControlBoxInactiveTrack = Color(0xFF4A5578)
+
+private val ControlBoxColorScheme = darkColorScheme(
+    primary = ControlBoxAccent,
+    onPrimary = ControlBoxBackground,
+    secondary = ControlBoxAccent,
+    onSecondary = ControlBoxBackground,
+    surface = ControlBoxBackground,
+    onSurface = ControlBoxText,
+    surfaceVariant = ControlBoxInactiveTrack,
+    onSurfaceVariant = ControlBoxText,
+    secondaryContainer = ControlBoxInactiveTrack,
+    onSecondaryContainer = ControlBoxText,
+    background = ControlBoxBackground,
+    onBackground = ControlBoxText,
+    outline = ControlBoxAccent,
+)
+
+/** The control box's own fixed colour scheme, used inside the card and the splash. */
+@Composable
+fun ControlBoxTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = ControlBoxColorScheme, typography = MaterialTheme.typography, content = content)
 }
