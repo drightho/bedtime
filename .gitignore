@@ -1,0 +1,18 @@
+# Gradle
+.gradle/
+build/
+app/build/
+.kotlin/
+
+# Local configuration
+local.properties
+
+# IDE state
+.idea/
+*.iml
+
+# Android Studio captures
+captures/
+
+# OS
+.DS_Store
