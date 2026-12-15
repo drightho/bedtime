@@ -1,3 +1,12 @@
 <resources>
     <string name="app_name">Bedtime</string>
+    <string name="bedtime_is_on">Bedtime is on</string>
+    <string name="stop">Stop</string>
+    <string name="continue_label">Continue</string>
+    <string name="overlay_permission_explanation">Bedtime dims your screen with an overlay that stays on top of other apps. To do that it needs the \"Display over other apps\" permission. Bedtime does not start until you allow it.</string>
+    <string name="open_overlay_settings">Open settings</string>
+    <string name="notification_permission_explanation">Bedtime shows a notification while it runs, so you can always see that it is active and turn it off from there. On the next screen, Android asks whether Bedtime may show notifications.</string>
+    <string name="notification_refused_warning">Notifications are turned off for Bedtime, so its notification will not be shown. To turn Bedtime off, use the button above.</string>
+    <string name="open_notification_settings">Open notification settings</string>
+    <string name="notification_channel_name">Bedtime status</string>
 </resources>
