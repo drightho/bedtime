@@ -45,81 +45,10 @@ WORK="$(mktemp -d -t verify-skeleton.XXXXXX)"
 LOGDIR="$WORK/logs"
 mkdir -p "$LOGDIR"
 
-# ---------------------------------------------------------------- result bookkeeping
+# ---------------------------------------------------------------- shared helpers
 CRITERIA=(a b c d e f g)
-declare -A CRIT_FAILS CRIT_CHECKS
-for c in "${CRITERIA[@]}"; do CRIT_FAILS[$c]=0; CRIT_CHECKS[$c]=0; done
-
-pass() { CRIT_CHECKS[$1]=$(( CRIT_CHECKS[$1] + 1 )); printf '  PASS (%s) %s\n' "$1" "$2"; }
-fail() { CRIT_CHECKS[$1]=$(( CRIT_CHECKS[$1] + 1 )); CRIT_FAILS[$1]=$(( CRIT_FAILS[$1] + 1 )); printf '  FAIL (%s) %s\n' "$1" "$2"; }
-info() { printf '  INFO %s\n' "$1"; }
-section() { printf '\n== %s\n' "$1"; }
-# check <crit> <description> <command...>: PASS if the command succeeds
-check() { local c="$1" d="$2"; shift 2; if "$@" >/dev/null 2>&1; then pass "$c" "$d"; else fail "$c" "$d"; fi; }
-
-# ---------------------------------------------------------------- cleanup
-STARTED_EMU=0
-EMU_PID=""
-SERIAL=""
-cleanup() {
-    if [[ "$STARTED_EMU" == 1 ]]; then
-        echo "Stopping the emulator started by this script ($SERIAL)"
-        "$ADB" -s "$SERIAL" emu kill >/dev/null 2>&1 || true
-        for _ in $(seq 1 30); do kill -0 "$EMU_PID" 2>/dev/null || break; sleep 1; done
-        kill "$EMU_PID" 2>/dev/null || true
-    fi
-    if [[ "$KEEP_WORK" == 1 ]]; then
-        echo "Work dir kept: $WORK"
-    else
-        # Keep the logs, drop clones and build output.
-        local keep; keep="$(mktemp -d -t verify-skeleton-logs.XXXXXX)"
-        cp -r "$LOGDIR"/. "$keep"/ 2>/dev/null || true
-        rm -rf "$WORK"
-        echo "Logs: $keep"
-    fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT TERM
-
-# ---------------------------------------------------------------- environment
-java_major() { "$1/bin/java" -version 2>&1 | sed -nE '1s/.*version "([0-9]+).*/\1/p'; }
-if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/java" && "$(java_major "$JAVA_HOME")" == 25 ]]; then
-    :
-else
-    export JAVA_HOME="$JDK25_DEFAULT"
-fi
-export PATH="$JAVA_HOME/bin:$PATH"
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
-export ANDROID_SDK_ROOT="$ANDROID_HOME"
-ADB="$ANDROID_HOME/platform-tools/adb"
-EMULATOR="$ANDROID_HOME/emulator/emulator"
-BUILD_TOOLS="$(ls -1d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -1)"
-AAPT2="${BUILD_TOOLS%/}/aapt2"
-
-section "Environment"
-COMMIT="$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)"
-echo "  Repository:   $REPO"
-echo "  Commit:       $COMMIT ($(git -C "$REPO" log -1 --format=%s 2>/dev/null))"
-if [[ -n "$(git -C "$REPO" status --porcelain --untracked-files=no 2>/dev/null)" && "$CLEAN_CLONE" == 1 ]]; then
-    echo "  NOTE: the working tree has uncommitted changes; they are NOT part of the clean clone."
-fi
-echo "  JAVA_HOME:    $JAVA_HOME (java $(java_major "$JAVA_HOME"))"
-echo "  ANDROID_HOME: $ANDROID_HOME"
-echo "  aapt2:        $AAPT2"
-echo "  Logs:         $LOGDIR"
-
-# ---------------------------------------------------------------- source tree
-if [[ "$CLEAN_CLONE" == 1 ]]; then
-    SRC="$WORK/clone"
-    git clone -q --no-local "$REPO" "$SRC" || { echo "git clone failed" >&2; exit 1; }
-    echo "  Build dir:    $SRC (clean clone of $COMMIT)"
-else
-    SRC="$REPO"
-    echo "  Build dir:    $SRC (working tree)"
-fi
-
-gradle() { (cd "$SRC" && ./gradlew "$@"); }
-tracked() { git -C "$SRC" ls-files --error-unmatch -- "$1"; }
+# shellcheck source=scripts/verify-lib.sh
+source "$REPO/scripts/verify-lib.sh"
 
 # ================================================================= (a) build
 section "(a) ./gradlew assembleDebug builds app-debug.apk from a clean checkout on JDK 25"
@@ -179,43 +108,6 @@ fi
 
 # ================================================================= (c) JVM unit tests
 section "(c) ./gradlew test passes at least one sample JVM unit test"
-# Parses JUnit XML results under $1. OK when:
-#   - at least $2 tests actually RAN (skipped tests do not count),
-#   - no test failed or errored,
-#   - every required test in $3.. ("pkg.Class#method", or "pkg.Class" meaning at least one
-#     test of that class) is present and PASSED (a skipped test is not passed).
-junit_ok() {
-    python3 -I - "$@" <<'PY'
-import glob, sys, xml.etree.ElementTree as ET
-root, minimum = sys.argv[1], int(sys.argv[2])
-need = sys.argv[3:]
-ran = skipped = bad = 0
-passed, classes = set(), set()
-for f in glob.glob(root + "/**/*.xml", recursive=True):
-    try:
-        t = ET.parse(f).getroot()
-    except ET.ParseError:
-        continue
-    for case in t.iter("testcase"):
-        cls, name = case.get("classname"), case.get("name")
-        classes.add(cls)
-        if case.find("skipped") is not None:
-            skipped += 1
-            print("skipped:", f"{cls}#{name}")
-            continue
-        ran += 1
-        if case.find("failure") is not None or case.find("error") is not None:
-            bad += 1
-            print("failed:", f"{cls}#{name}")
-            continue
-        passed.add(cls)
-        passed.add(f"{cls}#{name}")
-not_passed = [n for n in need if n not in passed]
-print(f"ran={ran} skipped={skipped} failed={bad} classes={sorted(classes)}"
-      + (f" not-passed={not_passed}" if not_passed else ""))
-sys.exit(0 if ran >= minimum and bad == 0 and not not_passed else 1)
-PY
-}
 if [[ -x "$SRC/gradlew" ]]; then
     rm -rf "$SRC/app/build/test-results"
     if gradle test --warning-mode all >"$LOGDIR/test.log" 2>&1; then
@@ -374,40 +266,6 @@ else
 fi
 
 # ================================================================= device: (b), (f), (g)
-ensure_emulator() {
-    [[ -x "$ADB" && -x "$EMULATOR" ]] || { echo "adb or emulator missing under $ANDROID_HOME"; return 1; }
-    "$ADB" start-server >/dev/null 2>&1
-    local s name
-    for s in $("$ADB" devices | awk '$1 ~ /^emulator-[0-9]+$/ && $2 == "device" {print $1}'); do
-        name="$("$ADB" -s "$s" emu avd name 2>/dev/null | head -1 | tr -d '\r')"
-        if [[ "$name" == "$AVD" ]]; then
-            SERIAL="$s"; echo "reusing running $AVD at $SERIAL"; return 0
-        fi
-    done
-    "$EMULATOR" -list-avds 2>/dev/null | grep -qx "$AVD" || { echo "AVD $AVD does not exist"; return 1; }
-    local port=5554 used
-    used="$("$ADB" devices | awk '{print $1}')"
-    while grep -qx "emulator-$port" <<<"$used" || ss -ltn 2>/dev/null | grep -q ":$port "; do
-        port=$(( port + 2 )); (( port > 5682 )) && { echo "no free emulator port"; return 1; }
-    done
-    SERIAL="emulator-$port"
-    echo "booting $AVD headless as $SERIAL (timeout ${BOOT_TIMEOUT}s)"
-    "$EMULATOR" -avd "$AVD" -port "$port" -no-window -no-audio -no-boot-anim -no-snapshot-save \
-        >"$LOGDIR/emulator.log" 2>&1 &
-    EMU_PID=$!
-    STARTED_EMU=1
-    local deadline=$(( SECONDS + BOOT_TIMEOUT ))
-    while (( SECONDS < deadline )); do
-        kill -0 "$EMU_PID" 2>/dev/null || { echo "emulator exited (see $LOGDIR/emulator.log)"; return 1; }
-        if [[ "$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] \
-           && "$ADB" -s "$SERIAL" shell pm path android >/dev/null 2>&1; then
-            echo "booted after $(( BOOT_TIMEOUT - (deadline - SECONDS) ))s"; return 0
-        fi
-        sleep 3
-    done
-    echo "boot timed out after ${BOOT_TIMEOUT}s"
-    return 1
-}
 
 section "Device: emulator $AVD"
 DEVICE_OK=0
@@ -505,9 +363,10 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         else
             fail f "instrumented tests ran, none failed, incl. $PKG_TEST ($out)"
         fi
-        for t in MainScreenTest#mainScreen_showsBedtimeText MainScreenTest#bedtimeText_isCentredOnScreen; do
+        # Story #123 replaced the centred "Bedtime" placeholder with the "Bedtime is on" screen.
+        for t in MainScreenTest#mainScreen_showsBedtimeIsOnAndStop; do
             if out="$(junit_ok "$RES" 1 "$APP_ID.$t" 2>&1)"; then
-                pass g "$t passed (real MainActivity shows \"Bedtime\", displayed/centred)"
+                pass g "$t passed (real MainActivity shows \"Bedtime is on\" and Stop)"
             else
                 fail g "$t passed, not skipped ($(tail -1 <<<"$out"))"
             fi
@@ -526,17 +385,4 @@ if [[ "$DEVICE_OK" == 1 ]]; then
 fi
 
 # ================================================================= summary
-section "Summary for commit $COMMIT"
-FAILED=0
-for c in "${CRITERIA[@]}"; do
-    if (( CRIT_CHECKS[$c] == 0 )); then
-        printf '  (%s) FAIL  no checks ran\n' "$c"; FAILED=1
-    elif (( CRIT_FAILS[$c] > 0 )); then
-        printf '  (%s) FAIL  %d of %d checks failed\n' "$c" "${CRIT_FAILS[$c]}" "${CRIT_CHECKS[$c]}"; FAILED=1
-    else
-        printf '  (%s) PASS  %d checks\n' "$c" "${CRIT_CHECKS[$c]}"
-    fi
-done
-if (( FAILED )); then echo "RESULT: FAIL"; exit 1; fi
-echo "RESULT: PASS"
-exit 0
+print_summary
