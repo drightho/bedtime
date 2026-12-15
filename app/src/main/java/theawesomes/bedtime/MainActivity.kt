@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -68,8 +69,14 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             BedtimeTheme {
+                val dimming by Levels.dimming.collectAsState()
+                val quiet by Levels.quiet.collectAsState()
                 MainScreen(
                     state = state,
+                    dimming = dimming,
+                    quiet = quiet,
+                    onDimmingChange = Levels::setDimming,
+                    onQuietChange = Levels::setQuiet,
                     onContinue = ::askNotifications,
                     onOpenOverlaySettings = {
                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -127,10 +134,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MainScreen(
     state: ScreenState,
+    // Story #124 parameters (signature agreed with the tester; not used yet: DESIGN STUB).
+    dimming: Int,
+    quiet: Int,
+    onDimmingChange: (Int) -> Unit,
+    onQuietChange: (Int) -> Unit,
     onContinue: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onStop: () -> Unit,
+    onDismiss: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(modifier = modifier.fillMaxSize()) { innerPadding ->
@@ -171,6 +184,6 @@ private fun Message(text: String) = Text(text, textAlign = TextAlign.Center)
 @Composable
 fun MainScreenPreview() {
     BedtimeTheme {
-        MainScreen(ScreenState.On(notificationsOff = true), {}, {}, {}, {})
+        MainScreen(ScreenState.On(notificationsOff = true), 7, 4, {}, {}, {}, {}, {}, {})
     }
 }

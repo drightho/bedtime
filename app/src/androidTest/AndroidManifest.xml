@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test APK (theawesomes.bedtime.test) manifest, story #124 (a)/(d): a full-screen "other app". -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Runs in the test package's own process, not in Bedtime's. Started with an explicit
+             component and FLAG_ACTIVITY_NEW_TASK by ControlBox.startFullScreenApp(). -->
+        <activity
+            android:name="theawesomes.bedtime.FullScreenTestActivity"
+            android:exported="true"
+            android:label="FullScreenTest"
+            android:taskAffinity="theawesomes.bedtime.test.fullscreen"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen" />
+    </application>
+</manifest>
