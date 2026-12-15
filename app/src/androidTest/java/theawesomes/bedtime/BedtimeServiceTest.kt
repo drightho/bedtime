@@ -141,6 +141,22 @@ class BedtimeServiceTest {
         assertEquals(1, effect1.applied.get())
     }
 
+    /** (d) the usual night-time path: the notification's Stop action with Bedtime in the background. */
+    @Test
+    fun notificationStop_fromBackground_removesEffects_stopsService() {
+        openAndWaitUntilOn()
+        device.pressHome()
+        assertTrue("Bedtime still in front after Home", device.wait(Until.gone(By.pkg(PKG).depth(0)), Bedtime.TIMEOUT))
+        val title = Bedtime.openShadeAndFindNotification()
+        Bedtime.findStopActionInShade(title).click()
+
+        waitFor("remove called on every effect") { effect1.removed.get() == 1 && effect2.removed.get() == 1 }
+        waitFor("service stopped") { !isServiceRunning() }
+        waitFor("notification removed") { foregroundNotifications().isEmpty() }
+        device.pressHome()
+        assertStays("Bedtime must not start again by itself") { !isServiceRunning() && !mainActivityOpen() }
+    }
+
     /** (d) extra check (never instead of the UI one): the Stop action's own PendingIntent. */
     @Test
     fun notificationStopActionIntent_stopsService() {

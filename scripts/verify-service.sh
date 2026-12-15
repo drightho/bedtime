@@ -47,7 +47,7 @@ declare -A CONNECTED=(
     [a]="BedtimeServiceTest#texts_areTheAgreedWording BedtimeServiceTest#open_startsForegroundService_withLowImportanceOngoingNotification BedtimeServiceTest#openAgain_doesNotStartSecondService MainScreenTest#mainScreen_showsBedtimeIsOnAndStop"
     [b]="BedtimeServiceTest#service_keepsRunning_afterHome_andAfterOpeningAnotherApp"
     [c]="BedtimeServiceTest#tapNotification_opensMainScreen"
-    [d]="BedtimeServiceTest#notificationStop_removesEffects_stopsService_closesScreen BedtimeServiceTest#notificationStopActionIntent_stopsService BedtimeServiceTest#mainScreenStop_removesEffects_stopsService_removesTask_untilLauncherOpen"
+    [d]="BedtimeServiceTest#notificationStop_removesEffects_stopsService_closesScreen BedtimeServiceTest#notificationStop_fromBackground_removesEffects_stopsService BedtimeServiceTest#notificationStopActionIntent_stopsService BedtimeServiceTest#mainScreenStop_removesEffects_stopsService_removesTask_untilLauncherOpen"
     [e]="OverlayPermissionTest#explanationText_mentionsTheSetting OverlayPermissionTest#withoutOverlay_explains_offersSettings_doesNotStart_thenStartsAfterGrant"
 )
 # Fresh-install tests (run one per fresh install with -e bedtimeFreshInstall true): criteria.
