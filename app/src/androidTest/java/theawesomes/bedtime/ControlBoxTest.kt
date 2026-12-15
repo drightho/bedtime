@@ -375,6 +375,44 @@ class ControlBoxTest {
         assertLabels(10, 10)
     }
 
+    /** (e) a Stop from the notification (Bedtime in the background) also resets both levels at the next start. */
+    @Test
+    fun notificationStop_thenLauncherOpen_resetsBothLevelsTo10() {
+        ControlBox.openOn(rule)
+        ControlBox.setLevels(2, 9)
+        assertLabels(2, 9)
+        device.pressHome()
+        assertTrue("Bedtime still in front after Home", device.wait(Until.gone(By.pkg(PKG).depth(0)), TIMEOUT))
+
+        val title = Bedtime.openShadeAndFindNotification()
+        Bedtime.findStopActionInShade(title).click()
+        waitFor("service stopped by the notification's Stop") { !isServiceRunning() }
+        Bedtime.closeShade()
+        waitFor("task removed after Stop", 5_000) { Bedtime.appTasks().isEmpty() }
+
+        ControlBox.openOn(rule)
+        waitFor("Levels reset to 10/10 at the start after the notification's Stop", 5_000) {
+            Levels.dimming.value == 10 && Levels.quiet.value == 10
+        }
+        assertLabels(10, 10)
+    }
+
+    /** (e) a card left open with Home and brought back from the launcher shows the last levels. */
+    @Test
+    fun launcherOpen_afterHome_showsLastLevels() {
+        ControlBox.openOn(rule)
+        ControlBox.setLevels(7, 4)
+        assertLabels(7, 4)
+        device.pressHome()
+        assertTrue("Bedtime still in front after Home", device.wait(Until.gone(By.pkg(PKG).depth(0)), TIMEOUT))
+
+        Bedtime.openFromLauncher()
+        ControlBox.waitForCard(rule)
+        assertLabels(7, 4)
+        assertEquals(7, Levels.dimming.value)
+        assertEquals(4, Levels.quiet.value)
+    }
+
     // ------------------------------------------------------------------ (f)
 
     /**
