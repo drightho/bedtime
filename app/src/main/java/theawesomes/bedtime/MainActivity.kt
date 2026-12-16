@@ -97,6 +97,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Restore the saved levels before the card shows, so it never shows 10 first (#125).
+        Levels.load(this)
         enableEdgeToEdge()
         // Back closes the card like a tap outside (on Android 12+ the default would only move the task back).
         onBackPressedDispatcher.addCallback(this) { finish() }
