@@ -59,7 +59,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import theawesomes.bedtime.ui.theme.ControlBoxAccent
 import theawesomes.bedtime.ui.theme.ControlBoxBackground
 import theawesomes.bedtime.ui.theme.ControlBoxInactiveTrack
@@ -88,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private var state by mutableStateOf<ScreenState>(ScreenState.Checking)
     private var splash by mutableStateOf(false)
     private var sawRunning = false
+    private val entered = CompletableDeferred<Unit>()
     private val prefs by lazy { getSharedPreferences("bedtime", MODE_PRIVATE) }
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* onResume checks again */ }
@@ -98,9 +101,12 @@ class MainActivity : ComponentActivity() {
         // Back closes the card like a tap outside (on Android 12+ the default would only move the task back).
         onBackPressedDispatcher.addCallback(this) { finish() }
         // The splash shows only when a launcher open creates this activity (not a notification tap, not a recreation).
+        // The 1 s is counted from the end of the window's open animation, so the splash is fully
+        // shown for about 1 s even when the open waits for a closing task (e.g. right after Stop).
         if (savedInstanceState == null && !intent.getBooleanExtra(EXTRA_FROM_NOTIFICATION, false)) {
             splash = true
             lifecycleScope.launch {
+                withTimeoutOrNull(SPLASH_MAX_ENTER_WAIT_MS) { entered.await() }
                 delay(SPLASH_MS)
                 splash = false
             }
@@ -141,6 +147,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onEnterAnimationComplete() {
+        super.onEnterAnimationComplete()
+        entered.complete(Unit)
+    }
+
     override fun onResume() {
         super.onResume()
         check()
@@ -176,6 +187,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_FROM_NOTIFICATION = "theawesomes.bedtime.extra.FROM_NOTIFICATION"
         private const val KEY_ASKED = "notification_permission_asked"
         private const val SPLASH_MS = 1_000L
+        /** Upper bound on waiting for the open animation, should onEnterAnimationComplete not come. */
+        private const val SPLASH_MAX_ENTER_WAIT_MS = 700L
     }
 }
 
