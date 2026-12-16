@@ -89,29 +89,37 @@ object Stored {
         return o!!.visibleBounds
     }
 
+    /** The x of level [level] on a slider with bounds [r]: (L-1)/9 along the track, 4% insets. */
+    private fun xOf(r: Rect, level: Int) = r.left + r.width() * (0.04f + (level - 1) / 9f * 0.92f)
+
     /**
-     * Sets a slider on the card like a user: the finger goes down near the left end (level 1)
-     * and moves right in steps smaller than one level until [flow] shows [target], then lifts.
+     * Sets a slider on the card like a user: the finger goes down on the thumb (the current
+     * level) and moves toward [target] in steps smaller than one level until [flow] shows
+     * [target], then lifts. (Pressing away from the thumb and then dragging is unreliable
+     * with the M3 Slider.)
      */
     fun dragSliderTo(tag: String, flow: StateFlow<Int>, target: Int) {
         val r = boundsOf(tag)
         val y = r.exactCenterY()
-        val startX = r.left + r.width() * 0.04f
-        val endX = r.right - r.width() * 0.04f
+        val minX = r.left + r.width() * 0.02f
+        val maxX = r.right - r.width() * 0.02f
         val step = r.width() / 9f / 4f
-        val finger = ControlBox.Finger(startX, y)
+        var x = xOf(r, flow.value)
+        val finger = ControlBox.Finger(x, y)
         try {
             Thread.sleep(100)
-            var x = startX
             while (flow.value != target) {
-                if (x >= endX) fail("$tag never reached level $target (at ${flow.value})")
-                x = minOf(endX, x + step)
+                val dir = if (target > flow.value) 1 else -1
+                if ((dir > 0 && x >= maxX) || (dir < 0 && x <= minX)) fail("$tag never reached level $target (at ${flow.value})")
+                x = (x + dir * step).coerceIn(minX, maxX)
                 finger.moveTo(x, y)
                 Thread.sleep(40)
             }
+            Thread.sleep(100)
         } finally {
             finger.up()
         }
+        if (flow.value != target) fail("$tag moved off level $target when the finger was lifted (at ${flow.value})")
     }
 
     /**
