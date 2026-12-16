@@ -39,7 +39,7 @@ import java.util.Collections
 /**
  * Story #124, the control box on the REAL MainActivity: (a) centred card over the launcher and
  * over a full-screen app, (b) content and slider direction (LTR), (c) live drag and clamping,
- * (d) closing by a tap outside and by Back, (e) last levels on reopen and reset at each start,
+ * (d) closing by a tap outside and by Back, (e) last levels on reopen and saved levels at each start (#125),
  * (f) contrast at Dimming level 10. Runs in a plain connectedDebugAndroidTest (permissions are
  * granted from the test; no setup by a script). RTL and text size: ControlBoxComposableTest.
  * Splash (g): SplashTest.
@@ -356,13 +356,16 @@ class ControlBoxTest {
         assertLabels(2, 9)
     }
 
-    /** (e) each start of Bedtime (with it stopped before, and after a Stop) resets both levels to 10. */
+    /**
+     * (e) as changed by #125: a start of Bedtime (with it stopped before, and after a Stop) shows
+     * the saved levels, not 10. (10 only on the very first start: #125's LevelsGatedTest.)
+     */
     @Test
-    fun everyStart_resetsBothLevelsTo10() {
+    fun everyStart_showsSavedLevels() {
         ControlBox.setLevels(3, 4) // Bedtime is stopped (setUp)
         ControlBox.openOn(rule)
-        waitFor("Levels reset to 10/10 at start", 5_000) { Levels.dimming.value == 10 && Levels.quiet.value == 10 }
-        assertLabels(10, 10)
+        waitFor("Levels 3/4 kept at start", 5_000) { Levels.dimming.value == 3 && Levels.quiet.value == 4 }
+        assertLabels(3, 4)
 
         ControlBox.setLevels(2, 9)
         assertLabels(2, 9)
@@ -371,13 +374,13 @@ class ControlBoxTest {
         waitFor("task removed after Stop", 5_000) { Bedtime.appTasks().isEmpty() }
 
         ControlBox.openOn(rule)
-        waitFor("Levels reset to 10/10 at the start after Stop", 5_000) { Levels.dimming.value == 10 && Levels.quiet.value == 10 }
-        assertLabels(10, 10)
+        waitFor("Levels 2/9 kept at the start after Stop", 5_000) { Levels.dimming.value == 2 && Levels.quiet.value == 9 }
+        assertLabels(2, 9)
     }
 
-    /** (e) a Stop from the notification (Bedtime in the background) also resets both levels at the next start. */
+    /** (e) as changed by #125: after a Stop from the notification, the next start shows the saved levels. */
     @Test
-    fun notificationStop_thenLauncherOpen_resetsBothLevelsTo10() {
+    fun notificationStop_thenLauncherOpen_showsSavedLevels() {
         ControlBox.openOn(rule)
         ControlBox.setLevels(2, 9)
         assertLabels(2, 9)
@@ -391,10 +394,10 @@ class ControlBoxTest {
         waitFor("task removed after Stop", 5_000) { Bedtime.appTasks().isEmpty() }
 
         ControlBox.openOn(rule)
-        waitFor("Levels reset to 10/10 at the start after the notification's Stop", 5_000) {
-            Levels.dimming.value == 10 && Levels.quiet.value == 10
+        waitFor("Levels 2/9 kept at the start after the notification's Stop", 5_000) {
+            Levels.dimming.value == 2 && Levels.quiet.value == 9
         }
-        assertLabels(10, 10)
+        assertLabels(2, 9)
     }
 
     /** (e) a card left open with Home and brought back from the launcher shows the last levels. */
