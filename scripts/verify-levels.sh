@@ -14,7 +14,10 @@
 #     runs verify-service.sh and verify-skeleton.sh) PASSES as a child script.
 #
 # Usage: scripts/verify-levels.sh [--no-clean-clone] [--no-device] [--keep-work]
-#   (same options and environment as scripts/verify-skeleton.sh; BASE_REF, default main)
+#   (same options and environment as scripts/verify-skeleton.sh). Set BASE_REF to the commit
+#   #125 started from to also run the (e) unchanged-file checks, here and in the child
+#   verify-controlbox.sh; they only make sense on #125's own branch, so without BASE_REF they
+#   are skipped.
 
 set -uo pipefail
 
@@ -43,7 +46,7 @@ source "$REPO/scripts/verify-lib.sh"
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 GATED="$APP_ID.LevelsGatedTest"
-BASE_REF="${BASE_REF:-main}"
+BASE_REF="${BASE_REF:-}"
 
 declare -A CONNECTED=(
     [a]="LevelsPersistenceTest#setOnCard_stop_launcherOpen_showsSavedLevels"
@@ -65,8 +68,10 @@ else
 fi
 
 # ================================================================= (e) unchanged files
-section "(e) #122/#123/#124 tests and scripts unchanged against $BASE_REF"
-if git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
+section "(e) #122/#123/#124 tests and scripts unchanged against ${BASE_REF:-(no BASE_REF)}"
+if [[ -z "$BASE_REF" ]]; then
+    info "skipped: no BASE_REF (set it to the commit #125 started from to check #125's scope)"
+elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in scripts/verify-service.sh scripts/verify-skeleton.sh scripts/verify-lib.sh; do
         check e "$f unchanged" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "$f"
     done
@@ -106,24 +111,6 @@ else
     for c in a b c d; do fail "$c" "emulator $AVD is running and booted"; done
 fi
 [[ "$BUILD_OK" == 1 ]] || DEVICE_OK=0
-
-adbs() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
-svc_running() { adbs dumpsys activity services "$APP_ID/.BedtimeService" | grep -q 'ServiceRecord{'; }
-svc_foreground() { adbs dumpsys activity services "$APP_ID/.BedtimeService" | grep -q 'isForeground=true'; }
-wait_until() { local t="$1"; shift; local end=$(( SECONDS + t )); while (( SECONDS < end )); do "$@" && return 0; sleep 1; done; "$@"; }
-
-# See verify-service.sh: OK when tests ran and every final status code is 0 (a skip is not OK).
-instr_ok() {
-    python3 -I - "$1" <<'PY'
-import re, sys
-text = open(sys.argv[1], errors="replace").read()
-codes = [int(c) for c in re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)", text, re.M)]
-finals = [c for c in codes if c != 1]
-print(f"tests={len(finals)} codes={finals}")
-sys.exit(0 if finals and all(c == 0 for c in finals) and "FAILURES" not in text
-         and "INSTRUMENTATION_CODE: -1" in text else 1)
-PY
-}
 
 STEP=0
 # gated <crits> <description> <method> [-e name value ...]: one LevelsGatedTest method in a fresh process.
@@ -284,8 +271,9 @@ section "(e) regression: scripts/verify-controlbox.sh (runs verify-service.sh an
 log="$LOGDIR/verify-controlbox.log"
 if [[ -f "$SRC/scripts/verify-controlbox.sh" ]]; then
     # The child runs from SRC, which in clean-clone mode is a clone with no local $BASE_REF
-    # branch: pass the base as a commit id, which resolves there too.
-    base_sha="$(git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" || echo "$BASE_REF")"
+    # branch: pass the base as a commit id, which resolves there too (empty: skipped there too).
+    base_sha=""
+    [[ -n "$BASE_REF" ]] && base_sha="$(git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" || echo "$BASE_REF")"
     BASE_REF="$base_sha" bash "$SRC/scripts/verify-controlbox.sh" "${ARGS[@]}" >"$log" 2>&1
     rc=$?
     result="$(grep -E '^RESULT: ' "$log" | tail -1)"

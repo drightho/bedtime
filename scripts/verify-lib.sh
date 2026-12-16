@@ -3,7 +3,8 @@
 # Source it after setting: CRITERIA (array), CLEAN_CLONE, DEVICE, KEEP_WORK, REPO, WORK, LOGDIR.
 # Defines PASS/FAIL bookkeeping, cleanup (shuts down an emulator it started), the JDK 25 /
 # Android SDK environment, SRC (clean clone of HEAD or the working tree), gradle, tracked,
-# junit_ok, ensure_emulator and print_summary.
+# junit_ok, ensure_emulator, print_summary and the device helpers adbs, svc_running,
+# svc_foreground, wait_until and instr_ok.
 
 AVD="${AVD:-Medium_Phone_API_37.0}"
 APP_ID="${APP_ID:-theawesomes.bedtime}"
@@ -202,4 +203,26 @@ print_summary() {
     if (( FAILED )); then echo "RESULT: FAIL"; exit 1; fi
     echo "RESULT: PASS"
     exit 0
+}
+
+# ---------------------------------------------------------------- device helpers
+adbs() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
+svc_running() { adbs dumpsys activity services "$APP_ID/.BedtimeService" | grep -q 'ServiceRecord{'; }
+svc_foreground() { adbs dumpsys activity services "$APP_ID/.BedtimeService" | grep -q 'isForeground=true'; }
+# wait_until <seconds> <command...>: true as soon as the command succeeds, else its last result.
+wait_until() { local t="$1"; shift; local end=$(( SECONDS + t )); while (( SECONDS < end )); do "$@" && return 0; sleep 1; done; "$@"; }
+
+# Parses `am instrument -w -r` output: OK when at least one test ran, every test's final
+# INSTRUMENTATION_STATUS_CODE is 0 (-4 assumption failure/skip, -3 ignored, -2 failure,
+# -1 error are not), and there is no FAILURES summary. The "OK (n tests)" line is NOT trusted.
+instr_ok() {
+    python3 -I - "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], errors="replace").read()
+codes = [int(c) for c in re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)", text, re.M)]
+finals = [c for c in codes if c != 1]          # 1 = test started
+print(f"tests={len(finals)} codes={finals}")
+sys.exit(0 if finals and all(c == 0 for c in finals) and "FAILURES" not in text
+         and "INSTRUMENTATION_CODE: -1" in text else 1)
+PY
 }

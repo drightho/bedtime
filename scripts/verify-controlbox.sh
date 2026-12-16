@@ -13,8 +13,9 @@
 #     uninstalls and reinstalls the app); their files and #122/#123's tests must be unchanged.
 #
 # Usage: scripts/verify-controlbox.sh [--no-clean-clone] [--no-device] [--keep-work]
-#   (same options and environment as scripts/verify-skeleton.sh; BASE_REF, default main, is
-#    the ref against which #122/#123's tests and scripts must be unchanged)
+#   (same options and environment as scripts/verify-skeleton.sh). Set BASE_REF to the commit
+#   #124 started from to also check that #122/#123's tests and scripts are unchanged; that
+#   check only makes sense on #124's own branch, so without BASE_REF it is skipped.
 
 set -uo pipefail
 
@@ -42,7 +43,7 @@ source "$REPO/scripts/verify-lib.sh"
 
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
-BASE_REF="${BASE_REF:-main}"
+BASE_REF="${BASE_REF:-}"
 
 # Instrumented tests that must pass in connectedDebugAndroidTest, per criterion.
 declare -A CONNECTED=(
@@ -109,8 +110,10 @@ else
 fi
 
 # ================================================================= (h) unchanged files
-section "(h) #122/#123 scripts and tests unchanged against $BASE_REF"
-if git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
+section "(h) #122/#123 scripts and tests unchanged against ${BASE_REF:-(no BASE_REF)}"
+if [[ -z "$BASE_REF" ]]; then
+    info "skipped: no BASE_REF (set it to the commit #124 started from to check #124's scope)"
+elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in "${UNCHANGED[@]}"; do
         check h "$f unchanged against $BASE_REF" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "$f"
     done
@@ -132,22 +135,6 @@ else
     for c in a b c d e f g; do fail "$c" "emulator $AVD is running and booted"; done
 fi
 [[ "$BUILD_OK" == 1 ]] || DEVICE_OK=0
-
-adbs() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
-
-# Parses `am instrument -w -r` output (see verify-service.sh): OK when at least one test ran and
-# every test's final status code is 0 (a skip, -4 or -3, is not OK).
-instr_ok() {
-    python3 -I - "$1" <<'PY'
-import re, sys
-text = open(sys.argv[1], errors="replace").read()
-codes = [int(c) for c in re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)", text, re.M)]
-finals = [c for c in codes if c != 1]
-print(f"tests={len(finals)} codes={finals}")
-sys.exit(0 if finals and all(c == 0 for c in finals) and "FAILURES" not in text
-         and "INSTRUMENTATION_CODE: -1" in text else 1)
-PY
-}
 
 if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1

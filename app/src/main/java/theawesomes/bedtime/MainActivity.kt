@@ -8,16 +8,32 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -26,48 +42,32 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
-import theawesomes.bedtime.ui.theme.BedtimeTheme
-import androidx.activity.addCallback
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import theawesomes.bedtime.ui.theme.BedtimeTheme
 import theawesomes.bedtime.ui.theme.ControlBoxAccent
 import theawesomes.bedtime.ui.theme.ControlBoxBackground
 import theawesomes.bedtime.ui.theme.ControlBoxInactiveTrack
 import theawesomes.bedtime.ui.theme.ControlBoxText
 import theawesomes.bedtime.ui.theme.ControlBoxTheme
-import kotlin.math.roundToInt
 
 /** What the main screen shows. */
 sealed interface ScreenState {
@@ -91,7 +91,7 @@ class MainActivity : ComponentActivity() {
     private var splash by mutableStateOf(false)
     private var sawRunning = false
     private val entered = CompletableDeferred<Unit>()
-    private val prefs by lazy { getSharedPreferences("bedtime", MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences(Levels.PREFS_NAME, MODE_PRIVATE) }
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* onResume checks again */ }
 
@@ -227,47 +227,29 @@ fun MainScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    CardContent(
-                        state, dimming, quiet, onDimmingChange, onQuietChange,
-                        onContinue, onOpenOverlaySettings, onOpenNotificationSettings, onStop,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CardContent(
-    state: ScreenState,
-    dimming: Int,
-    quiet: Int,
-    onDimmingChange: (Int) -> Unit,
-    onQuietChange: (Int) -> Unit,
-    onContinue: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
-    onOpenNotificationSettings: () -> Unit,
-    onStop: () -> Unit,
-) {
-    when (state) {
-        ScreenState.Checking -> Unit
-        ScreenState.ExplainNotifications -> {
-            Message(stringResource(R.string.notification_permission_explanation))
-            Button(onClick = onContinue) { ButtonText(stringResource(R.string.continue_label)) }
-        }
-        ScreenState.NeedOverlay -> {
-            Message(stringResource(R.string.overlay_permission_explanation))
-            Button(onClick = onOpenOverlaySettings) { ButtonText(stringResource(R.string.open_overlay_settings)) }
-        }
-        is ScreenState.On -> {
-            Text(stringResource(R.string.bedtime_is_on), style = MaterialTheme.typography.headlineMedium)
-            LevelSlider(stringResource(R.string.dimming), dimming, onDimmingChange, TAG_DIMMING_LABEL, TAG_DIMMING_SLIDER)
-            LevelSlider(stringResource(R.string.quiet), quiet, onQuietChange, TAG_QUIET_LABEL, TAG_QUIET_SLIDER)
-            Button(onClick = onStop) { ButtonText(stringResource(R.string.stop)) }
-            if (state.notificationsOff) {
-                Message(stringResource(R.string.notification_refused_warning))
-                OutlinedButton(onClick = onOpenNotificationSettings) {
-                    ButtonText(stringResource(R.string.open_notification_settings))
+                    when (state) {
+                        ScreenState.Checking -> Unit
+                        ScreenState.ExplainNotifications -> {
+                            Message(stringResource(R.string.notification_permission_explanation))
+                            Button(onClick = onContinue) { ButtonText(stringResource(R.string.continue_label)) }
+                        }
+                        ScreenState.NeedOverlay -> {
+                            Message(stringResource(R.string.overlay_permission_explanation))
+                            Button(onClick = onOpenOverlaySettings) { ButtonText(stringResource(R.string.open_overlay_settings)) }
+                        }
+                        is ScreenState.On -> {
+                            Text(stringResource(R.string.bedtime_is_on), style = MaterialTheme.typography.headlineMedium)
+                            LevelSlider(stringResource(R.string.dimming), dimming, onDimmingChange, TAG_DIMMING_LABEL, TAG_DIMMING_SLIDER)
+                            LevelSlider(stringResource(R.string.quiet), quiet, onQuietChange, TAG_QUIET_LABEL, TAG_QUIET_SLIDER)
+                            Button(onClick = onStop) { ButtonText(stringResource(R.string.stop)) }
+                            if (state.notificationsOff) {
+                                Message(stringResource(R.string.notification_refused_warning))
+                                OutlinedButton(onClick = onOpenNotificationSettings) {
+                                    ButtonText(stringResource(R.string.open_notification_settings))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
