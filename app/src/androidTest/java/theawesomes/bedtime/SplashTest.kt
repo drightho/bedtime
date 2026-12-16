@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -57,6 +58,22 @@ class SplashTest {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
 
     /**
+     * Runs [block] with UiAutomator's wait for an idle screen turned off, so each query reads the
+     * screen at once. By default every query first waits for 500 ms without any accessibility
+     * event in the whole system, which can take longer than the 1 s splash (story #125 testing).
+     */
+    private fun <T> withoutIdleWait(block: () -> T): T {
+        val config = Configurator.getInstance()
+        val previous = config.waitForIdleTimeout
+        config.waitForIdleTimeout = 0
+        try {
+            return block()
+        } finally {
+            config.waitForIdleTimeout = previous
+        }
+    }
+
+    /**
      * Runs [open] and measures the splash: it must appear, stay 0.5-2 s with nothing of the next
      * screen at the same time, and then give way to [next].
      */
@@ -65,22 +82,24 @@ class SplashTest {
         open()
         var first = -1L
         var gone = -1L
-        while (SystemClock.uptimeMillis() - start < 8_000) {
-            val seen = device.hasObject(splashText)
-            val now = SystemClock.uptimeMillis()
-            if (seen) {
-                if (first < 0) first = now
-                // Splash, next screen, splash again: both shown at once (a single pair of queries
-                // would race with the switch from the splash to the next screen).
-                assertFalse(
-                    "the next screen is shown together with the splash",
-                    afterSplashShown() && device.hasObject(splashText),
-                )
-            } else if (first >= 0) {
-                gone = now
-                break
+        withoutIdleWait {
+            while (SystemClock.uptimeMillis() - start < 8_000) {
+                val seen = device.hasObject(splashText)
+                val now = SystemClock.uptimeMillis()
+                if (seen) {
+                    if (first < 0) first = now
+                    // Splash, next screen, splash again: both shown at once (a single pair of queries
+                    // would race with the switch from the splash to the next screen).
+                    assertFalse(
+                        "the next screen is shown together with the splash",
+                        afterSplashShown() && device.hasObject(splashText),
+                    )
+                } else if (first >= 0) {
+                    gone = now
+                    break
+                }
+                Thread.sleep(20)
             }
-            Thread.sleep(20)
         }
         if (first < 0) fail("no splash \"$appName\" within 8 s of the launcher open")
         if (gone < 0) fail("the splash was still shown 8 s after the launcher open")
@@ -93,10 +112,12 @@ class SplashTest {
     private fun assertNoSplash(open: () -> Unit) {
         open()
         val end = SystemClock.uptimeMillis() + TIMEOUT
-        while (SystemClock.uptimeMillis() < end) {
-            assertFalse("splash \"$appName\" shown", device.hasObject(splashText))
-            if (device.hasObject(By.pkg(PKG).text(onText))) break
-            Thread.sleep(20)
+        withoutIdleWait {
+            while (SystemClock.uptimeMillis() < end) {
+                assertFalse("splash \"$appName\" shown", device.hasObject(splashText))
+                if (device.hasObject(By.pkg(PKG).text(onText))) break
+                Thread.sleep(20)
+            }
         }
         Bedtime.assertOnScreen(onText)
         Bedtime.assertOnScreen(Bedtime.stopText)

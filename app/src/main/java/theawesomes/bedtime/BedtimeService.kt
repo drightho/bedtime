@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The foreground service that keeps Bedtime on while the user is in other apps. It applies
- * every registered effect once at start (after resetting both [Levels] to 10) and removes
+ * every registered effect once at start (after restoring the saved [Levels]) and removes
  * them at stop. It is never restarted by the system (START_NOT_STICKY) and never starts
  * itself: only MainActivity starts it.
  */
@@ -35,7 +35,7 @@ class BedtimeService : Service() {
             this, NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         if (!runningState.value) {
-            Levels.reset()
+            Levels.load(this)
             runningState.value = true
             Effects.registered.forEach { it.apply(this) }
         }
