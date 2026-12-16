@@ -14,7 +14,10 @@
 #     runs verify-service.sh and verify-skeleton.sh) PASSES as a child script.
 #
 # Usage: scripts/verify-levels.sh [--no-clean-clone] [--no-device] [--keep-work]
-#   (same options and environment as scripts/verify-skeleton.sh; BASE_REF, default main)
+#   (same options and environment as scripts/verify-skeleton.sh). Set BASE_REF to the commit
+#   #125 started from to also run the (e) unchanged-file checks, here and in the child
+#   verify-controlbox.sh; they only make sense on #125's own branch, so without BASE_REF they
+#   are skipped.
 
 set -uo pipefail
 
@@ -43,7 +46,7 @@ source "$REPO/scripts/verify-lib.sh"
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 GATED="$APP_ID.LevelsGatedTest"
-BASE_REF="${BASE_REF:-main}"
+BASE_REF="${BASE_REF:-}"
 
 declare -A CONNECTED=(
     [a]="LevelsPersistenceTest#setOnCard_stop_launcherOpen_showsSavedLevels"
@@ -65,8 +68,10 @@ else
 fi
 
 # ================================================================= (e) unchanged files
-section "(e) #122/#123/#124 tests and scripts unchanged against $BASE_REF"
-if git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
+section "(e) #122/#123/#124 tests and scripts unchanged against ${BASE_REF:-(no BASE_REF)}"
+if [[ -z "$BASE_REF" ]]; then
+    info "skipped: no BASE_REF (set it to the commit #125 started from to check #125's scope)"
+elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in scripts/verify-service.sh scripts/verify-skeleton.sh scripts/verify-lib.sh; do
         check e "$f unchanged" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "$f"
     done
@@ -266,8 +271,9 @@ section "(e) regression: scripts/verify-controlbox.sh (runs verify-service.sh an
 log="$LOGDIR/verify-controlbox.log"
 if [[ -f "$SRC/scripts/verify-controlbox.sh" ]]; then
     # The child runs from SRC, which in clean-clone mode is a clone with no local $BASE_REF
-    # branch: pass the base as a commit id, which resolves there too.
-    base_sha="$(git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" || echo "$BASE_REF")"
+    # branch: pass the base as a commit id, which resolves there too (empty: skipped there too).
+    base_sha=""
+    [[ -n "$BASE_REF" ]] && base_sha="$(git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" || echo "$BASE_REF")"
     BASE_REF="$base_sha" bash "$SRC/scripts/verify-controlbox.sh" "${ARGS[@]}" >"$log" 2>&1
     rc=$?
     result="$(grep -E '^RESULT: ' "$log" | tail -1)"

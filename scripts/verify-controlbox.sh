@@ -13,8 +13,9 @@
 #     uninstalls and reinstalls the app); their files and #122/#123's tests must be unchanged.
 #
 # Usage: scripts/verify-controlbox.sh [--no-clean-clone] [--no-device] [--keep-work]
-#   (same options and environment as scripts/verify-skeleton.sh; BASE_REF, default main, is
-#    the ref against which #122/#123's tests and scripts must be unchanged)
+#   (same options and environment as scripts/verify-skeleton.sh). Set BASE_REF to the commit
+#   #124 started from to also check that #122/#123's tests and scripts are unchanged; that
+#   check only makes sense on #124's own branch, so without BASE_REF it is skipped.
 
 set -uo pipefail
 
@@ -42,7 +43,7 @@ source "$REPO/scripts/verify-lib.sh"
 
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
-BASE_REF="${BASE_REF:-main}"
+BASE_REF="${BASE_REF:-}"
 
 # Instrumented tests that must pass in connectedDebugAndroidTest, per criterion.
 declare -A CONNECTED=(
@@ -109,8 +110,10 @@ else
 fi
 
 # ================================================================= (h) unchanged files
-section "(h) #122/#123 scripts and tests unchanged against $BASE_REF"
-if git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
+section "(h) #122/#123 scripts and tests unchanged against ${BASE_REF:-(no BASE_REF)}"
+if [[ -z "$BASE_REF" ]]; then
+    info "skipped: no BASE_REF (set it to the commit #124 started from to check #124's scope)"
+elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in "${UNCHANGED[@]}"; do
         check h "$f unchanged against $BASE_REF" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "$f"
     done
