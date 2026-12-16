@@ -9,7 +9,7 @@
 #     run, so each starts in a fresh process): Stop + force-stop (b1), force-stop while on with
 #     levels set by adb taps in that same process (b2), fresh install, pm clear and seeded bad
 #     values (c), adb install -r (d);
-#   - (e): #122/#123/#124 tests and scripts unchanged against BASE_REF (only ControlBoxTest.kt
+#   - (e): #122/#123/#124 tests and scripts unchanged against BASE_REF (only ControlBoxTest.kt, SplashTest.kt
 #     and the one [e]= line of verify-controlbox.sh may change), and verify-controlbox.sh (which
 #     runs verify-service.sh and verify-skeleton.sh) PASSES as a child script.
 #
@@ -70,13 +70,15 @@ if git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in scripts/verify-service.sh scripts/verify-skeleton.sh scripts/verify-lib.sh; do
         check e "$f unchanged" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "$f"
     done
-    # Existing test files: none modified, deleted or renamed, except ControlBoxTest.kt (new files are fine).
+    # Existing test files: none modified, deleted or renamed, except ControlBoxTest.kt and
+    # SplashTest.kt (#124's SplashTest polls without UiAutomator's idle wait, a user decision in
+    # #125's testing). New files are fine.
     changed="$(git -C "$REPO" diff --name-only --diff-filter=MDRT "$BASE_REF" "$COMMIT" -- app/src/androidTest app/src/test \
-        | grep -v '^app/src/androidTest/java/theawesomes/bedtime/ControlBoxTest.kt$')"
+        | grep -vE '^app/src/androidTest/java/theawesomes/bedtime/(ControlBoxTest|SplashTest)\.kt$')"
     if [[ -z "$changed" ]]; then
-        pass e "existing test files unchanged (except ControlBoxTest.kt)"
+        pass e "existing test files unchanged (except ControlBoxTest.kt and SplashTest.kt)"
     else
-        fail e "existing test files unchanged (except ControlBoxTest.kt); changed: $(tr '\n' ' ' <<<"$changed")"
+        fail e "existing test files unchanged (except ControlBoxTest.kt and SplashTest.kt); changed: $(tr '\n' ' ' <<<"$changed")"
     fi
     # verify-controlbox.sh: exactly the one [e]= line replaced.
     diff_cb="$(git -C "$REPO" diff -U0 "$BASE_REF" "$COMMIT" -- scripts/verify-controlbox.sh | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')"
@@ -281,7 +283,10 @@ fi
 section "(e) regression: scripts/verify-controlbox.sh (runs verify-service.sh and verify-skeleton.sh)"
 log="$LOGDIR/verify-controlbox.log"
 if [[ -f "$SRC/scripts/verify-controlbox.sh" ]]; then
-    bash "$SRC/scripts/verify-controlbox.sh" "${ARGS[@]}" >"$log" 2>&1
+    # The child runs from SRC, which in clean-clone mode is a clone with no local $BASE_REF
+    # branch: pass the base as a commit id, which resolves there too.
+    base_sha="$(git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" || echo "$BASE_REF")"
+    BASE_REF="$base_sha" bash "$SRC/scripts/verify-controlbox.sh" "${ARGS[@]}" >"$log" 2>&1
     rc=$?
     result="$(grep -E '^RESULT: ' "$log" | tail -1)"
     if [[ "$rc" == 0 ]]; then pass e "verify-controlbox.sh PASS ($result)"; else fail e "verify-controlbox.sh PASS (exit $rc, ${result:-no RESULT line}; see $log)"; fi
