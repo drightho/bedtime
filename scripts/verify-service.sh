@@ -39,7 +39,6 @@ source "$REPO/scripts/verify-lib.sh"
 TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 LAUNCHER_PKG="com.google.android.apps.nexuslauncher"   # stock launcher of $AVD (pinned)
-SERVICE="$APP_ID/.BedtimeService"
 JUSTIFICATION="Bedtime dims the screen below the system's lowest brightness with an overlay and reduces media volume below the lowest system volume step with an audio effect. Both must stay in effect while the user uses other apps (reading, watching video or listening to music at night), until the user stops Bedtime. No other foreground service type covers a persistent screen-dimming overlay with a media-volume reduction; Bedtime does not play media itself."
 
 # Instrumented tests that must pass in connectedDebugAndroidTest, per criterion.
@@ -151,26 +150,8 @@ else
 fi
 [[ "$BUILD_OK" == 1 ]] || DEVICE_OK=0
 
-adbs() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
-svc_foreground() { adbs dumpsys activity services "$SERVICE" | grep -q 'isForeground=true'; }
 has_task() { adbs dumpsys activity recents | grep -E 'Recent #' | grep -q "A=[0-9]*:$APP_ID}"; }
 no_task() { ! has_task; }
-wait_until() { local t="$1"; shift; local end=$(( SECONDS + t )); while (( SECONDS < end )); do "$@" && return 0; sleep 1; done; "$@"; }
-
-# Parses `am instrument -w -r` output: OK when at least one test ran, every test's final
-# INSTRUMENTATION_STATUS_CODE is 0 (-4 assumption failure/skip, -3 ignored, -2 failure,
-# -1 error are not), and there is no FAILURES summary. The "OK (n tests)" line is NOT trusted.
-instr_ok() {
-    python3 -I - "$1" <<'PY'
-import re, sys
-text = open(sys.argv[1], errors="replace").read()
-codes = [int(c) for c in re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)", text, re.M)]
-finals = [c for c in codes if c != 1]          # 1 = test started
-print(f"tests={len(finals)} codes={finals}")
-sys.exit(0 if finals and all(c == 0 for c in finals) and "FAILURES" not in text
-         and "INSTRUMENTATION_CODE: -1" in text else 1)
-PY
-}
 
 if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1

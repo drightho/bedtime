@@ -69,5 +69,5 @@ private val ControlBoxColorScheme = darkColorScheme(
 /** The control box's own fixed colour scheme, used inside the card and the splash. */
 @Composable
 fun ControlBoxTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = ControlBoxColorScheme, typography = MaterialTheme.typography, content = content)
+    MaterialTheme(colorScheme = ControlBoxColorScheme, content = content)
 }

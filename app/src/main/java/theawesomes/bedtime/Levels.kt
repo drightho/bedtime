@@ -19,7 +19,8 @@ object Levels {
     const val MIN = 1
     const val MAX = 10
 
-    private const val PREFS_NAME = "bedtime"
+    /** The app's SharedPreferences file; MainActivity keeps its "asked" flag there too (#123). */
+    const val PREFS_NAME = "bedtime"
     private const val KEY_DIMMING = "dimming"
     private const val KEY_QUIET = "quiet"
 
@@ -43,12 +44,6 @@ object Levels {
     fun setQuiet(level: Int) {
         quietSet = true
         set(quietState, KEY_QUIET, level)
-    }
-
-    /** Both levels back to 10 (no change). Not called at start any more (story #125). */
-    fun reset() {
-        setDimming(MAX)
-        setQuiet(MAX)
     }
 
     /**

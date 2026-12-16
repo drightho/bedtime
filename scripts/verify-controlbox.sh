@@ -133,22 +133,6 @@ else
 fi
 [[ "$BUILD_OK" == 1 ]] || DEVICE_OK=0
 
-adbs() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
-
-# Parses `am instrument -w -r` output (see verify-service.sh): OK when at least one test ran and
-# every test's final status code is 0 (a skip, -4 or -3, is not OK).
-instr_ok() {
-    python3 -I - "$1" <<'PY'
-import re, sys
-text = open(sys.argv[1], errors="replace").read()
-codes = [int(c) for c in re.findall(r"^INSTRUMENTATION_STATUS_CODE: (-?\d+)", text, re.M)]
-finals = [c for c in codes if c != 1]
-print(f"tests={len(finals)} codes={finals}")
-sys.exit(0 if finals and all(c == 0 for c in finals) and "FAILURES" not in text
-         and "INSTRUMENTATION_CODE: -1" in text else 1)
-PY
-}
-
 if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
     "$ADB" shell wm dismiss-keyguard >/dev/null 2>&1
