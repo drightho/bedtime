@@ -16,8 +16,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * The foreground service that keeps Bedtime on while the user is in other apps. It applies
- * every registered effect once at start and removes them at stop. It is never restarted by
- * the system (START_NOT_STICKY) and never starts itself: only MainActivity starts it.
+ * every registered effect once at start (after resetting both [Levels] to 10) and removes
+ * them at stop. It is never restarted by the system (START_NOT_STICKY) and never starts
+ * itself: only MainActivity starts it.
  */
 class BedtimeService : Service() {
 
@@ -34,6 +35,7 @@ class BedtimeService : Service() {
             this, NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         if (!runningState.value) {
+            Levels.reset()
             runningState.value = true
             Effects.registered.forEach { it.apply(this) }
         }
@@ -63,10 +65,12 @@ class BedtimeService : Service() {
             NotificationChannel(CHANNEL_ID, getString(R.string.notification_channel_name), NotificationManager.IMPORTANCE_LOW)
                 .apply { setSound(null, null) },
         )
+        // The extra makes a notification tap skip the launcher-open splash (#124).
         val open = Intent(this, MainActivity::class.java)
             .setAction(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            .putExtra(MainActivity.EXTRA_FROM_NOTIFICATION, true)
         val openIntent = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE)
         val stopIntent = PendingIntent.getService(this, 0, stopIntent(this), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL_ID)

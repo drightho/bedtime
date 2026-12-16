@@ -9,4 +9,6 @@
     <string name="notification_refused_warning">Notifications are turned off for Bedtime, so its notification will not be shown. To turn Bedtime off, use the button above.</string>
     <string name="open_notification_settings">Open notification settings</string>
     <string name="notification_channel_name">Bedtime status</string>
+    <string name="dimming">Dimming</string>
+    <string name="quiet">Quiet</string>
 </resources>
