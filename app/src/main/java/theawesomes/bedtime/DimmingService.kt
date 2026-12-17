@@ -153,7 +153,8 @@ class DimmingService : AccessibilityService() {
                 right = 0
                 bottom = 0
             }
-            content.set(left, top, width - right, height - bottom)
+            val area = overlayContentRect(width, height, left, top, right, bottom)
+            content.set(area.left, area.top, area.right, area.bottom)
             invalidate()
         }
 
@@ -166,3 +167,26 @@ class DimmingService : AccessibilityService() {
         }
     }
 }
+
+/**
+ * The four edges of the rectangle the dimming overlay paints (decision 3: the app area dims,
+ * the status/navigation bars' strips stay undimmed) - the display minus the current system-bar
+ * insets. A pure value type (no Android classes) so the geometry contract is unit-testable on
+ * the JVM; see DimmingGeometryTest.
+ */
+internal data class OverlayContent(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+/**
+ * The overlay's content rectangle: the display minus the system-bar insets. Below API 30 this
+ * window type has no public insets source, so the service passes zero insets and the bars dim
+ * along with the app (a limitation flagged for review; it does not affect the API 37 device the
+ * suite runs on). Extracted from OverlayView.refreshInsets so the geometry is unit-testable.
+ */
+internal fun overlayContentRect(
+    width: Int,
+    height: Int,
+    insetsLeft: Int,
+    insetsTop: Int,
+    insetsRight: Int,
+    insetsBottom: Int,
+): OverlayContent = OverlayContent(insetsLeft, insetsTop, width - insetsRight, height - insetsBottom)
