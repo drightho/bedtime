@@ -34,7 +34,7 @@ for arg in "$@"; do
         --no-clean-clone) CLEAN_CLONE=0 ;;
         --no-device) DEVICE=0 ;;
         --keep-work) KEEP_WORK=1 ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) awk 'NR>1 && $0 !~ /^#/{exit} NR>1 {print}' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -136,14 +136,14 @@ elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     # Existing test files: none modified, deleted or renamed, except the files D7 changes. New
     # files are fine (#126's own tests and Dimming.kt are new or already stubbed).
     changed="$(git -C "$REPO" diff --name-only --diff-filter=MDRT "$BASE_REF" "$COMMIT" -- app/src/androidTest app/src/test \
-        | grep -vE '^app/src/androidTest/java/theawesomes/bedtime/(OverlayPermissionTest|SplashTest|ControlBoxComposableTest|BedtimeTestSupport|FirstOpenNotificationTest|ControlBoxFreshInstallTest|ControlBoxSupport|FullScreenTestActivity)\.kt$')"
+        | grep -vE '^app/src/androidTest/java/theawesomes/bedtime/(OverlayPermissionTest|SplashTest|ControlBoxComposableTest|BedtimeTestSupport|FirstOpenNotificationTest|ControlBoxFreshInstallTest|ControlBoxSupport|FullScreenTestActivity|ControlBoxTest)\.kt$')"
     if [[ -z "$changed" ]]; then
-        pass scope "existing test files unchanged (except the eight D7/support files listed in the script)"
+        pass scope "existing test files unchanged (except the nine D7/support files listed in the script)"
     else
-        fail scope "existing test files unchanged (except the eight D7/support files listed in the script); changed: $(tr '\n' ' ' <<<"$changed")"
+        fail scope "existing test files unchanged (except the nine D7/support files listed in the script); changed: $(tr '\n' ' ' <<<"$changed")"
     fi
     # The D7 exceptions, spelled out so the summary shows what is allowed to change and why:
-    info "D7 may change: OverlayPermissionTest.kt (the overlay flow is replaced), SplashTest.kt (the withoutOverlay test), ControlBoxComposableTest.kt (the NeedOverlay state), BedtimeTestSupport.kt (setOverlayAllowed), FirstOpenNotificationTest.kt + ControlBoxFreshInstallTest.kt (first-open order and fresh-install steps), ControlBoxSupport.kt + FullScreenTestActivity.kt (test support #126's design extended), verify-service.sh + verify-controlbox.sh + verify-levels.sh (appops overlay lines and test lists)"
+    info "D7 may change: OverlayPermissionTest.kt (the overlay flow is replaced), SplashTest.kt (the withoutOverlay test), ControlBoxComposableTest.kt (the NeedOverlay state), BedtimeTestSupport.kt (setOverlayAllowed), FirstOpenNotificationTest.kt + ControlBoxFreshInstallTest.kt (first-open order and fresh-install steps), ControlBoxSupport.kt + FullScreenTestActivity.kt (test support #126's design extended), ControlBoxTest.kt (assertMagentaAroundCard expects the test app dimmed to the current Dimming level, now that the #126 overlay really draws), verify-service.sh + verify-controlbox.sh + verify-levels.sh (appops overlay lines and test lists)"
 else
     fail scope "base ref $BASE_REF does not resolve (set BASE_REF to the commit #126 started from)"
 fi
