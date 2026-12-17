@@ -126,9 +126,32 @@ gated() {
     return "$rc"
 }
 
+# #126: enables Bedtime's dimming accessibility service and waits until the setting holds for
+# 3 s in a row. `am force-stop` (also `pm clear`) of a package whose accessibility service is
+# bound makes the system REMOVE that service from enabled_accessibility_services, and it does so
+# asynchronously (package broadcast), so the removal can land after a `settings put` issued right
+# after the force-stop. Bedtime then lacks the permission and MainActivity shows the
+# accessibility explanation instead of starting. Re-put until the setting is stable.
+enable_dimming_service() {
+    local svc="$APP_ID/.DimmingService" stable=0
+    for _ in $(seq 1 20); do
+        if [[ "$(adbs settings get secure enabled_accessibility_services)" != *"$svc"* ]]; then
+            adbs settings put secure enabled_accessibility_services "$svc" >/dev/null
+            adbs settings put secure accessibility_enabled 1 >/dev/null
+            stable=0
+        else
+            stable=$((stable + 1))
+            (( stable >= 3 )) && return 0
+        fi
+        sleep 1
+    done
+    return 1
+}
+
 grant_all() {
     adbs pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS >/dev/null
-    adbs appops set "$APP_ID" SYSTEM_ALERT_WINDOW allow >/dev/null
+    # #126: the dimming overlay's accessibility service replaces "Display over other apps".
+    enable_dimming_service
 }
 
 # After a force-stop: no process and no service for 10 s (Bedtime starts only when opened).
@@ -208,6 +231,9 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     # ------------------------------------------------------------- (b2)
     section "(b2) levels set by adb taps while Bedtime is on, then am force-stop"
     adbs am force-stop "$APP_ID"
+    # #126: the force-stop disabled the (bound) dimming accessibility service; enable it again,
+    # as the user would, so this launcher open starts Bedtime instead of showing the explanation.
+    enable_dimming_service
     launcher_open
     if wait_until 15 svc_foreground; then pass b "a launcher open (am start) starts the foreground service"
     else fail b "a launcher open (am start) starts the foreground service"; fi

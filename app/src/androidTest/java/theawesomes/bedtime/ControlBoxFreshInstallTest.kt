@@ -7,6 +7,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -50,6 +51,12 @@ class ControlBoxFreshInstallTest {
         // Wait through the rule: it drives Compose's clock, so a splash timed in Compose ends.
         val explanation = By.pkg(PKG).text(str(R.string.notification_permission_explanation))
         rule.waitUntil(TIMEOUT) { device.hasObject(explanation) }
+        // #126's pinned order: the notification explanation comes first; the accessibility
+        // explanation (the service is already enabled here) is never shown before that step.
+        assertFalse(
+            "accessibility explanation shown instead of the notification step",
+            device.hasObject(By.pkg(PKG).text(str(R.string.accessibility_permission_explanation))),
+        )
         device.findObject(By.pkg(PKG).text(str(R.string.continue_label))).click()
         val deny = device.wait(Until.findObject(By.res(Pattern.compile(".*permissioncontroller:id/permission_deny_button"))), TIMEOUT)
         assertNotNull("system permission dialog not shown", deny)
