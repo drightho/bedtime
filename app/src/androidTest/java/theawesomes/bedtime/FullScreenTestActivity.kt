@@ -22,6 +22,17 @@ import android.widget.TextView
  * Bedtime's card. Started with the extra "finish" = true it finishes at once (teardown).
  * Story #126 (d): started with the extra "edit" = true it additionally shows a text field, so
  * the tests can check that taps and typing reach the app underneath the dimming overlay.
+ *
+ * IMPORTANT — do not "modernise" the body below back to `.apply { … }` / `?.let { … }`.
+ * This activity runs in the test package's own process (theawesomes.bedtime.test), whose only
+ * dex is the androidTest APK. AGP 9.x's built-in Kotlin support packages the Kotlin runtime
+ * (kotlin-stdlib) into the APP apk only, never into the androidTest apk, so `kotlin.Unit` and
+ * `kotlin.jvm.internal.Intrinsics` are NOT present in this process. Every `.apply` / `.let`
+ * block the compiler inlines materialises a `Lkotlin/Unit;` reference, and every non-null
+ * parameter emits an `Intrinsics.checkNotNullParameter` call — either one throws
+ * `NoClassDefFoundError: Lkotlin/Unit` (or `Intrinsics`) the moment it runs here. The explicit
+ * statements below are deliberately runtime-free; keep them that way. (The `lateinit` and the
+ * `companion object` are fine: their Intrinsics/DefaultConstructorMarker paths are never taken.)
  */
 class FullScreenTestActivity : Activity() {
     private var touches = 0
@@ -34,52 +45,70 @@ class FullScreenTestActivity : Activity() {
             finish()
             return
         }
-        window.attributes = window.attributes.apply {
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        }
-        status = TextView(this).apply {
-            setBackgroundColor(COLOR)
-            setTextColor(Color.BLACK)
-            textSize = 14f
-            gravity = Gravity.CENTER
-        }
+        val attrs = window.attributes
+        attrs.layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        window.attributes = attrs
+        val statusView = TextView(this)
+        statusView.setBackgroundColor(COLOR)
+        statusView.setTextColor(Color.BLACK)
+        statusView.textSize = 14f
+        statusView.gravity = Gravity.CENTER
+        status = statusView
         if (intent.getBooleanExtra(EXTRA_EDIT, false)) {
             // Story #126 (d): a text field to tap into and type into under the overlay.
-            val edit = EditText(this).apply {
-                hint = "type here"
-                textSize = 18f
-                setTextColor(Color.BLACK)
-                gravity = Gravity.CENTER
-            }
-            val layout = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(COLOR)
-                addView(status, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-                addView(edit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f).apply { gravity = Gravity.CENTER })
-            }
+            val edit = EditText(this)
+            edit.hint = "type here"
+            edit.textSize = 18f
+            edit.setTextColor(Color.BLACK)
+            edit.gravity = Gravity.CENTER
+            val layout = LinearLayout(this)
+            layout.orientation = LinearLayout.VERTICAL
+            layout.setBackgroundColor(COLOR)
+            layout.addView(
+                status,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+            val editParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+            editParams.gravity = Gravity.CENTER
+            layout.addView(edit, editParams)
             setContentView(layout)
         } else {
             setContentView(status)
         }
         window.setDecorFitsSystemWindows(false)
-        window.insetsController?.let {
-            it.hide(WindowInsets.Type.systemBars())
-            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val insetsController = window.insetsController
+        if (insetsController != null) {
+            insetsController.hide(WindowInsets.Type.systemBars())
+            insetsController.systemBarsBehavior =
+                WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
         show()
     }
 
-    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+    override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+        if (ev != null && ev.actionMasked == MotionEvent.ACTION_DOWN) {
             touches++
-            Log.i(TAG, "touch at ${ev.rawX},${ev.rawY}")
+            Log.i(TAG, "touch at " + ev.rawX + "," + ev.rawY)
             show()
         }
         return super.dispatchTouchEvent(ev)
     }
 
-    override fun onResume() { super.onResume(); Log.i(TAG, "onResume") }
-    override fun onPause() { Log.i(TAG, "onPause"); super.onPause() }
+    override fun onResume() {
+        super.onResume()
+        Log.i(TAG, "onResume")
+    }
+
+    override fun onPause() {
+        Log.i(TAG, "onPause")
+        super.onPause()
+    }
 
     override fun onStop() {
         stops++
@@ -88,7 +117,9 @@ class FullScreenTestActivity : Activity() {
         super.onStop()
     }
 
-    private fun show() { status.text = "touches=$touches stops=$stops" }
+    private fun show() {
+        status.text = "touches=" + touches + " stops=" + stops
+    }
 
     companion object {
         const val TAG = "BedtimeFullScreen"

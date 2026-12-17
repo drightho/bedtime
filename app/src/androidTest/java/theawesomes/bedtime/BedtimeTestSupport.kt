@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.Instrumentation
 import android.app.ActivityManager
 import android.app.Notification
+import android.app.UiAutomation
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -41,7 +43,25 @@ object Bedtime {
 
     val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     val context: Context get() = instrumentation.targetContext
-    val device: UiDevice get() = UiDevice.getInstance(instrumentation)
+
+    /**
+     * Story #126: the flags EVERY UiAutomation connection of this suite uses. By default a
+     * connected UiAutomation suppresses all other accessibility services, so Bedtime's
+     * DimmingService (an accessibility service) would never bind while the tests run.
+     * Instrumentation caches one UiAutomation per flag set and reconnects it when asked for
+     * different flags, so all access paths (UiDevice via [Configurator], shell, screenshots,
+     * input injection) must go through [uiAutomation] / [device] and use these flags.
+     */
+    const val UI_AUTOMATION_FLAGS = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+
+    /** The instrumentation's UiAutomation, connected without suppressing accessibility services. */
+    val uiAutomation: UiAutomation get() = instrumentation.getUiAutomation(UI_AUTOMATION_FLAGS)
+
+    val device: UiDevice
+        get() {
+            Configurator.getInstance().uiAutomationFlags = UI_AUTOMATION_FLAGS
+            return UiDevice.getInstance(instrumentation)
+        }
 
     fun str(id: Int): String = context.getString(id)
     val onText get() = str(R.string.bedtime_is_on)
@@ -49,19 +69,18 @@ object Bedtime {
 
     /** Runs a shell command as the shell user (via UiAutomation) and returns its output. */
     fun shell(cmd: String): String {
-        val pfd = instrumentation.uiAutomation.executeShellCommand(cmd)
+        val pfd = uiAutomation.executeShellCommand(cmd)
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
     }
 
     fun setOverlayAllowed(allowed: Boolean) {
         // #126: the dimming overlay is an accessibility service, not "Display over other apps".
         // The name and signature are kept for existing callers (#123/#124 tests); the mechanism changed.
-        if (allowed) {
-            shell("settings put secure enabled_accessibility_services $PKG/.DimmingService")
-            shell("settings put secure accessibility_enabled 1")
-        } else {
-            shell("settings delete secure enabled_accessibility_services")
-        }
+        // Delegate to Dimming.setServiceEnabled: a bare `settings put` of the service list never
+        // re-triggers the accessibility bind once the service is in the framework's "Crashed services"
+        // list (its process died), so
+        // every enable must go through the remove-then-add cycle there.
+        Dimming.setServiceEnabled(allowed)
     }
 
     /** Granting does not kill the process (revoking would, so that is done host-side). */

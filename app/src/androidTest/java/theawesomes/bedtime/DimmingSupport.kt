@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.os.SystemClock
-import android.util.Log
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
@@ -44,6 +43,13 @@ object Dimming {
     /** Time the overlay gets to follow a level change before a screenshot is sampled. */
     const val SETTLE_MS = 1_000L
 
+    /**
+     * Pause between clearing and re-writing `enabled_accessibility_services` when enabling, so the
+     * accessibility framework processes the removal before the re-add and restarts the bind (see
+     * [setServiceEnabled]).
+     */
+    const val BIND_SETTLE_MS = 2_000L
+
     /** Standard pixel agreement: at least this fraction of sampled pixels within +/-8 per channel. */
     const val FRACTION = 0.9
 
@@ -57,8 +63,6 @@ object Dimming {
 
     /** (e) D10 band (tester's choice): the new darkness must be visible within this delay. */
     const val DELAY_BAND_MS = 2_000L
-
-    private const val TAG = "BedtimeDimmingTest"
 
     // ------------------------------------------------------------------ the accessibility permission
 
@@ -74,14 +78,31 @@ object Dimming {
     /**
      * Adds or removes [SERVICE] from the enabled list, preserving every other entry. Enabling
      * also flips the accessibility master switch on; disabling leaves it alone.
+     *
+     * Enabling first REMOVES the entry and lets the framework settle before re-adding it. A bare
+     * `settings put` of a value that already contains the service is a no-op for the accessibility
+     * framework: when Bedtime's process has died (am instrument force-stops it, a revoke kills
+     * it), `dumpsys accessibility` lists the service under "Crashed services" and re-writing the
+     * same value never rebinds it, so [waitForServiceBound] would hang. The remove-then-add cycle
+     * forces a fresh bind. (The bind itself also needs [Bedtime.UI_AUTOMATION_FLAGS]: a default
+     * UiAutomation suppresses every other accessibility service.)
      */
     fun setServiceEnabled(enabled: Boolean) {
         val others = enabledServicesRaw().split(":").filter { it.isNotBlank() && it != SERVICE }
         val list = if (enabled) others + SERVICE else others
+        if (enabled) {
+            // Force a fresh bind: drop the entry, let the framework process the removal, then add it back.
+            Bedtime.shell("settings delete secure enabled_accessibility_services")
+            Thread.sleep(BIND_SETTLE_MS)
+        }
         if (list.isEmpty()) {
             Bedtime.shell("settings delete secure enabled_accessibility_services")
         } else {
-            Bedtime.shell("settings put secure enabled_accessibility_services '${list.joinToString(":")}'")
+            // No surrounding quotes: UiAutomation.executeShellCommand passes each whitespace-separated
+            // token straight to the settings provider without a shell to strip quoting, so quotes would
+            // be stored literally ('pkg/.Svc') and never exact-match the service. Service components
+            // contain no whitespace, so the unquoted form is safe (same as BedtimeTestSupport.setOverlayAllowed).
+            Bedtime.shell("settings put secure enabled_accessibility_services ${list.joinToString(":")}")
         }
         if (enabled) Bedtime.shell("settings put secure accessibility_enabled 1")
         assertTrue("setting the service enabled failed", serviceEnabled() == enabled)
@@ -138,11 +159,14 @@ object Dimming {
      * Rotates the display like the emulator's rotation settings do (0 = portrait, 1 = rotated
      * 90 degrees). Waits until a screenshot confirms the new orientation, then settles.
      *
-     * Some emulator images ignore `user_rotation`: the setting persists but the display never
-     * changes orientation (the headless Medium_Phone_API_37.0 Play image does this). Rotation is
-     * a system/device capability the app does not control, so when the display does not rotate
-     * the test is SKIPPED rather than failed; landscape pixel coverage is verified on real
-     * devices (story #127). A device that can rotate runs this unchanged.
+     * `user_rotation` alone is not enough on a phone: the app in front can veto it with its
+     * requested orientation, and the Pixel launcher requests SCREEN_ORIENTATION_NOSENSOR, so with
+     * the home screen in front the display stays portrait (story #126 testing: this, not the
+     * emulator image, is why rotation looked "ignored" on Medium_Phone_API_37.0). The display is
+     * therefore also fixed to the user rotation (`cmd window fixed-to-user-rotation enabled`),
+     * which makes it follow `user_rotation` whatever the front app requests; [restoreRotation]
+     * resets that to the default. If the display still does not rotate the test is SKIPPED
+     * (a device capability the app does not control).
      */
     fun rotateTo(degrees: Int) {
         if (rotationSaved == null) {
@@ -150,6 +174,7 @@ object Dimming {
                 Bedtime.shell("settings get system accelerometer_rotation").trim() to
                 Bedtime.shell("settings get system user_rotation").trim()
         }
+        Bedtime.shell("cmd window fixed-to-user-rotation enabled")
         Bedtime.shell("settings put system accelerometer_rotation 0")
         Bedtime.shell("settings put system user_rotation $degrees")
         val end = System.currentTimeMillis() + Bedtime.TIMEOUT
@@ -164,8 +189,8 @@ object Dimming {
             Thread.sleep(250)
         }
         assumeTrue(
-            "this device does not apply display rotation (settings user_rotation is ignored by " +
-                "the image); landscape pixel coverage is verified on real devices (story #127)",
+            "this device does not apply display rotation (user_rotation with " +
+                "fixed-to-user-rotation enabled had no effect)",
             rotated,
         )
         Thread.sleep(SETTLE_MS)
@@ -175,6 +200,7 @@ object Dimming {
     fun restoreRotation() {
         val (accel, user) = rotationSaved ?: return
         rotationSaved = null
+        Bedtime.shell("cmd window fixed-to-user-rotation default")
         Bedtime.shell("settings put system accelerometer_rotation $accel")
         if (user == "null" || user.isEmpty()) {
             Bedtime.shell("settings delete system user_rotation")

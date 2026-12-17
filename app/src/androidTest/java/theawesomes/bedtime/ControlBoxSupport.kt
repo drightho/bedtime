@@ -223,7 +223,7 @@ object ControlBox {
         val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0)
         ev.source = InputDevice.SOURCE_TOUCHSCREEN
         try {
-            assertTrue("injecting $ev failed", instrumentation.uiAutomation.injectInputEvent(ev, true))
+            assertTrue("injecting $ev failed", Bedtime.uiAutomation.injectInputEvent(ev, true))
         } finally {
             ev.recycle()
         }
@@ -308,7 +308,7 @@ object ControlBox {
     // ------------------------------------------------------------------ screenshots and colours
 
     fun screenshot(): Bitmap {
-        val shot = instrumentation.uiAutomation.takeScreenshot()
+        val shot = Bedtime.uiAutomation.takeScreenshot()
         assertNotNull("screenshot failed", shot)
         return shot!!.copy(Bitmap.Config.ARGB_8888, false)
     }
