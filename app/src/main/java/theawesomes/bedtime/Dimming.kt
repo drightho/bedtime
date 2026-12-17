@@ -1,22 +1,48 @@
 package theawesomes.bedtime
 
 /**
- * Story #126 test scaffolding: the pure decisions of the dimming overlay, with the API shape
- * the design tests pin (like Effects.kt's shouldAskNotificationPermission: pure functions over
- * plain values, JVM-testable). The stub deliberately does NOT implement them yet, so every test
- * that depends on them is red until the feature exists.
+ * Story #126's pure decisions, kept free of Android APIs so the JVM tests can pin them
+ * (the Effects.kt pattern: top-level functions in this package, called unqualified).
  *
- * TODO(#126): replace with the real implementation (decisions 4 and 5 of #126):
- *  - [dimmingAlpha] is the alpha mapping of decision 4: alpha = (10 - L) / 10, level coerced
- *    to 1..10 like [Levels]; level 10 is 0 (no overlay), level 1 is 0.9. Pixel-value scaling,
- *    no gamma correction.
- *  - [isAccessibilityServiceEnabled] answers whether the service component is in the raw
- *    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES string: a colon-separated list of
- *    flattened components; an entry matches when it equals the short form "pkg/.Class" or the
- *    full form "pkg/pkg.Class". No trimming, case-sensitive.
+ * Decision 4 (alpha): a simple black overlay with alpha = (10 - L) x 10%, read as pixel-value
+ * scaling; level 10 draws no overlay, level 1 draws 90% black. Levels outside 1..10 are clamped
+ * inside [dimmingAlpha] itself.
+ *
+ * Decision 5 / technical pin (matching): the enabled-service predicate accepts both the short
+ * form "pkg/.Class" and the full form "pkg/pkg.Class" in the raw
+ * Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES list ("pkg/.Cls:pkg2/.Cls2:..."); an entry
+ * matches only by EXACT EQUALITY with one of the two forms of [service] - no trimming,
+ * case-sensitive; a null or empty list matches nothing.
  */
-// TODO(#126): replace with real implementation
-fun dimmingAlpha(level: Int): Float = 0f
+const val DIMMING_SERVICE_COMPONENT = "theawesomes.bedtime/.DimmingService"
 
-// TODO(#126): replace with real implementation
-fun isAccessibilityServiceEnabled(enabledServices: String?, service: String): Boolean = false
+/** The overlay's black alpha for dimming level [level], clamped to Levels.MIN..Levels.MAX. */
+fun dimmingAlpha(level: Int): Float {
+    val clamped = level.coerceIn(1, 10)
+    return (10 - clamped) / 10f
+}
+
+/**
+ * Whether [service] is enabled: an entry of the colon-separated [enabledServices] list (the raw
+ * Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES string) matches only by exact equality with the
+ * short form "pkg/.Class" or the full form "pkg/pkg.Class" of [service]. [service] may be given
+ * in either form; both are derived from it. No trimming, case-sensitive; null or empty list is
+ * false.
+ */
+fun isAccessibilityServiceEnabled(enabledServices: String?, service: String): Boolean {
+    if (enabledServices.isNullOrEmpty()) return false
+    val slash = service.indexOf('/')
+    if (slash <= 0 || slash == service.lastIndex) return false // not a "pkg/Class" component
+    val pkg = service.substring(0, slash)
+    val classPart = service.substring(slash + 1)
+    val short: String
+    val full: String
+    if (classPart.startsWith(".")) {
+        short = service // already the short form "pkg/.Class"
+        full = "$pkg/$pkg$classPart" // "pkg/pkg.Class"
+    } else {
+        short = "$pkg/.${classPart.substringAfterLast('.')}"
+        full = service // already the full form "pkg/pkg.Class"
+    }
+    return enabledServices.split(':').any { it == short || it == full }
+}

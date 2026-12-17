@@ -54,7 +54,14 @@ object Bedtime {
     }
 
     fun setOverlayAllowed(allowed: Boolean) {
-        shell("appops set $PKG SYSTEM_ALERT_WINDOW ${if (allowed) "allow" else "deny"}")
+        // #126: the dimming overlay is an accessibility service, not "Display over other apps".
+        // The name and signature are kept for existing callers (#123/#124 tests); the mechanism changed.
+        if (allowed) {
+            shell("settings put secure enabled_accessibility_services $PKG/.DimmingService")
+            shell("settings put secure accessibility_enabled 1")
+        } else {
+            shell("settings delete secure enabled_accessibility_services")
+        }
     }
 
     /** Granting does not kill the process (revoking would, so that is done host-side). */

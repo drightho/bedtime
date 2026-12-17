@@ -36,10 +36,10 @@ class SplashTest {
     private val appName get() = str(R.string.app_name)
     private val splashText get() = By.pkg(PKG).text(appName) // exact "Bedtime", not "Bedtime is on"
 
-    /** Texts of the screens that may follow the splash (the card, or #123's explanations). */
+    /** Texts of the screens that may follow the splash (the card, or the permission explanations). */
     private val afterSplash get() = listOf(
         onText,
-        str(R.string.overlay_permission_explanation),
+        str(R.string.accessibility_permission_explanation),
         str(R.string.notification_permission_explanation),
     )
 
@@ -164,13 +164,13 @@ class SplashTest {
         assertSplashThen(onText) { context.startActivity(launcherIntent()) }
     }
 
-    /** (g) splash, then #123's flow: without "Display over other apps" the overlay explanation. */
+    /** (g) splash, then the permission flow: without the accessibility service (#126) its explanation. */
     @Test
     fun launcherOpen_withoutOverlay_showsSplash_thenOverlayExplanation() {
         Bedtime.setOverlayAllowed(false)
-        val explanation = str(R.string.overlay_permission_explanation)
+        val explanation = str(R.string.accessibility_permission_explanation)
         assertSplashThen(explanation) { context.startActivity(launcherIntent()) }
-        Bedtime.assertOnScreen(str(R.string.open_overlay_settings))
+        Bedtime.assertOnScreen(str(R.string.open_accessibility_settings))
         assertFalse(Bedtime.isServiceRunning())
     }
 

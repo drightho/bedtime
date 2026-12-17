@@ -47,7 +47,9 @@ declare -A CONNECTED=(
     [b]="BedtimeServiceTest#service_keepsRunning_afterHome_andAfterOpeningAnotherApp"
     [c]="BedtimeServiceTest#tapNotification_opensMainScreen"
     [d]="BedtimeServiceTest#notificationStop_removesEffects_stopsService_closesScreen BedtimeServiceTest#notificationStop_fromBackground_removesEffects_stopsService BedtimeServiceTest#notificationStopActionIntent_stopsService BedtimeServiceTest#mainScreenStop_removesEffects_stopsService_removesTask_untilLauncherOpen"
-    [e]="OverlayPermissionTest#explanationText_mentionsTheSetting OverlayPermissionTest#withoutOverlay_explains_offersSettings_doesNotStart_thenStartsAfterGrant"
+    # (e) has no connected test since #126 removed the overlay-permission flow; the
+    # accessibility flow is covered by FirstOpenNotificationTest#firstOpen_grant_leadsToOn
+    # on a fresh install (mapped "g e" below).
 )
 # Fresh-install tests (run one per fresh install with -e bedtimeFreshInstall true): criteria.
 FRESH_TESTS=(
@@ -114,7 +116,7 @@ els = list(walk(root))
 perms = {sval(e["attrs"].get("name", "")) for e in els if e["tag"] == "uses-permission"}
 ok = lambda c, d, cond: print(("PASS" if cond else "FAIL"), c, d)
 for p, c in [("FOREGROUND_SERVICE", "a"), ("FOREGROUND_SERVICE_SPECIAL_USE", "a"),
-             ("POST_NOTIFICATIONS", "g"), ("SYSTEM_ALERT_WINDOW", "e")]:
+             ("POST_NOTIFICATIONS", "g")]:
     ok(c, f"uses-permission android.permission.{p}", f"android.permission.{p}" in perms)
 svc = [e for e in els if e["tag"] == "service" and sval(e["attrs"].get("name", "")) in (f"{app}.BedtimeService", ".BedtimeService")]
 ok("a", "service .BedtimeService declared", len(svc) == 1)
@@ -158,7 +160,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell wm dismiss-keyguard >/dev/null 2>&1
 
     # ------------------------------------------------------------- connected tests
-    section "(a)(b)(c)(d)(e) ./gradlew connectedDebugAndroidTest"
+    section "(a)(b)(c)(d) ./gradlew connectedDebugAndroidTest"
     rm -rf "$SRC/app/build/outputs/androidTest-results"
     if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
         info "connectedDebugAndroidTest succeeded"
@@ -166,7 +168,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"
     fi
     RES="$SRC/app/build/outputs/androidTest-results/connected"
-    for c in a b c d e; do
+    for c in a b c d; do
         for t in ${CONNECTED[$c]}; do
             out="$(junit_passed "$RES" "$APP_ID.$t" 2>&1)"
             if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
@@ -178,7 +180,9 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" install -r "$APK" >"$LOGDIR/install-b.log" 2>&1
     adbs am force-stop "$APP_ID" >/dev/null
     adbs pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS >/dev/null
-    adbs appops set "$APP_ID" SYSTEM_ALERT_WINDOW allow >/dev/null
+    # #126: the dimming overlay's accessibility service replaces "Display over other apps".
+    adbs settings put secure enabled_accessibility_services "$APP_ID/.DimmingService" >/dev/null
+    adbs settings put secure accessibility_enabled 1 >/dev/null
     home="$(adbs cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1)"
     check b "the HOME activity is the pinned stock launcher ($home)" grep -q "^$LAUNCHER_PKG/" <<<"$home"
     adbs am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP_ID/.MainActivity" >"$LOGDIR/am-start-b.log"

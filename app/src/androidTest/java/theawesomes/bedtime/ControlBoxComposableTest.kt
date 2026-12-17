@@ -62,7 +62,7 @@ class ControlBoxComposableTest {
                         onDimmingChange = { dimming = it },
                         onQuietChange = { quiet = it },
                         onContinue = {},
-                        onOpenOverlaySettings = {},
+                        onOpenAccessibilitySettings = {},
                         onOpenNotificationSettings = {},
                         onStop = {},
                     )
@@ -112,7 +112,7 @@ class ControlBoxComposableTest {
             BedtimeTheme {
                 MainScreen(
                     state = state, dimming = 10, quiet = 10, onDimmingChange = {}, onQuietChange = {},
-                    onContinue = {}, onOpenOverlaySettings = {}, onOpenNotificationSettings = {}, onStop = {},
+                    onContinue = {}, onOpenAccessibilitySettings = {}, onOpenNotificationSettings = {}, onStop = {},
                 )
             }
         }
@@ -120,10 +120,10 @@ class ControlBoxComposableTest {
         ControlBox.assertInsideCard(rule, str(R.string.notification_permission_explanation))
         ControlBox.assertInsideCard(rule, str(R.string.continue_label))
         assertEquals("sliders shown before Bedtime is on", 0, sliderCount())
-        state = ScreenState.NeedOverlay
+        state = ScreenState.NeedAccessibility
         rule.waitForIdle()
-        ControlBox.assertInsideCard(rule, str(R.string.overlay_permission_explanation))
-        ControlBox.assertInsideCard(rule, str(R.string.open_overlay_settings))
+        ControlBox.assertInsideCard(rule, str(R.string.accessibility_permission_explanation))
+        ControlBox.assertInsideCard(rule, str(R.string.open_accessibility_settings))
         assertEquals("sliders shown before Bedtime is on", 0, sliderCount())
     }
 

@@ -29,7 +29,9 @@ import theawesomes.bedtime.Bedtime.waitFor
 import java.util.regex.Pattern
 
 /**
- * Story #123 (g) on API 37, and (f). Needs a FRESH install (POST_NOTIFICATIONS never asked,
+ * Story #123 (g) on API 37, and (f). #126: the accessibility explanation replaces the old
+ * "Display over other apps" step, with the order pinned: notification explanation first.
+ * Needs a FRESH install (POST_NOTIFICATIONS never asked,
  * not granted), so it only runs when scripts/verify-service.sh passes
  * `-e bedtimeFreshInstall true`; under connectedDebugAndroidTest (installed with -g) it is
  * skipped, and the script does not count a skip as a pass. One test per fresh install.
@@ -65,20 +67,26 @@ class FirstOpenNotificationTest {
         assertNotNull("system permission dialog not shown", device.wait(Until.findObject(denyButton), TIMEOUT))
     }
 
-    /** (g) grant -> (a). Both permissions missing: the notification prompt comes first, then (e). */
+    /** (g) grant -> (a). Both permissions missing: the notification prompt comes first, then #126's accessibility step. */
     @Test
     fun firstOpen_grant_leadsToOn() {
         Bedtime.setOverlayAllowed(false)
         Bedtime.openFromLauncher()
+        // #126's pinned order: the notification explanation comes first; the accessibility
+        // explanation is not shown before the notification step is done.
+        assertFalse(
+            "accessibility explanation shown before the notification step",
+            device.hasObject(By.pkg(PKG).text(str(R.string.accessibility_permission_explanation))),
+        )
         explanationThenDialog()
         device.findObject(allowButton).click()
 
-        assertOnScreen(str(R.string.overlay_permission_explanation))
-        assertStays("no service without the overlay permission") { !isServiceRunning() }
-        val overlayIntent = Bedtime.clickAndCaptureSettingsIntent(
-            str(R.string.open_overlay_settings), Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+        // Then the accessibility explanation, in the old overlay slot.
+        assertOnScreen(str(R.string.accessibility_permission_explanation))
+        assertStays("no service without the accessibility permission") { !isServiceRunning() }
+        Bedtime.clickAndCaptureSettingsIntent(
+            str(R.string.open_accessibility_settings), Settings.ACTION_ACCESSIBILITY_SETTINGS,
         )
-        assertEquals("package:$PKG", overlayIntent.dataString)
         Bedtime.setOverlayAllowed(true)
         device.pressBack()
 

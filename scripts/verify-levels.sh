@@ -128,7 +128,9 @@ gated() {
 
 grant_all() {
     adbs pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS >/dev/null
-    adbs appops set "$APP_ID" SYSTEM_ALERT_WINDOW allow >/dev/null
+    # #126: the dimming overlay's accessibility service replaces "Display over other apps".
+    adbs settings put secure enabled_accessibility_services "$APP_ID/.DimmingService" >/dev/null
+    adbs settings put secure accessibility_enabled 1 >/dev/null
 }
 
 # After a force-stop: no process and no service for 10 s (Bedtime starts only when opened).

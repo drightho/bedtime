@@ -3,7 +3,6 @@ package theawesomes.bedtime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -73,7 +72,7 @@ import theawesomes.bedtime.ui.theme.ControlBoxTheme
 sealed interface ScreenState {
     data object Checking : ScreenState
     data object ExplainNotifications : ScreenState
-    data object NeedOverlay : ScreenState
+    data object NeedAccessibility : ScreenState
     data class On(val notificationsOff: Boolean) : ScreenState
 }
 
@@ -83,8 +82,9 @@ sealed interface ScreenState {
  * that creates it shows a 1 s splash first.
  *
  * Opening Bedtime turns it on. The permissions are checked on every resume: first the
- * notification explanation and dialog (Android 13+, once), then "Display over other apps";
- * when that is granted the service is started. The service is started only from here.
+ * notification explanation and dialog (Android 13+, once), then the dimming overlay's
+ * accessibility service (#126); when that is enabled the service is started. The service is
+ * started only from here.
  */
 class MainActivity : ComponentActivity() {
     private var state by mutableStateOf<ScreenState>(ScreenState.Checking)
@@ -130,8 +130,9 @@ class MainActivity : ComponentActivity() {
                     onDimmingChange = Levels::setDimming,
                     onQuietChange = Levels::setQuiet,
                     onContinue = ::askNotifications,
-                    onOpenOverlaySettings = {
-                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    onOpenAccessibilitySettings = {
+                        // There is no reliable deep link to a specific service page.
+                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     },
                     onOpenNotificationSettings = {
                         startActivity(
@@ -171,7 +172,10 @@ class MainActivity : ComponentActivity() {
         state = when {
             shouldAskNotificationPermission(Build.VERSION.SDK_INT, granted, prefs.getBoolean(KEY_ASKED, false)) ->
                 ScreenState.ExplainNotifications
-            !Settings.canDrawOverlays(this) -> ScreenState.NeedOverlay
+            !isAccessibilityServiceEnabled(
+                Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                DIMMING_SERVICE_COMPONENT,
+            ) -> ScreenState.NeedAccessibility
             else -> {
                 ContextCompat.startForegroundService(this, BedtimeService.startIntent(this))
                 ScreenState.On(notificationsOff = !NotificationManagerCompat.from(this).areNotificationsEnabled())
@@ -207,7 +211,7 @@ fun MainScreen(
     onDimmingChange: (Int) -> Unit,
     onQuietChange: (Int) -> Unit,
     onContinue: () -> Unit,
-    onOpenOverlaySettings: () -> Unit,
+    onOpenAccessibilitySettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onStop: () -> Unit,
     onDismiss: () -> Unit = {},
@@ -233,9 +237,9 @@ fun MainScreen(
                             Message(stringResource(R.string.notification_permission_explanation))
                             Button(onClick = onContinue) { ButtonText(stringResource(R.string.continue_label)) }
                         }
-                        ScreenState.NeedOverlay -> {
-                            Message(stringResource(R.string.overlay_permission_explanation))
-                            Button(onClick = onOpenOverlaySettings) { ButtonText(stringResource(R.string.open_overlay_settings)) }
+                        ScreenState.NeedAccessibility -> {
+                            Message(stringResource(R.string.accessibility_permission_explanation))
+                            Button(onClick = onOpenAccessibilitySettings) { ButtonText(stringResource(R.string.open_accessibility_settings)) }
                         }
                         is ScreenState.On -> {
                             Text(stringResource(R.string.bedtime_is_on), style = MaterialTheme.typography.headlineMedium)
