@@ -91,7 +91,10 @@ class ControlBoxTest {
         val card = ControlBox.cardRect(rule)
         val shot = ControlBox.screenshot()
         ControlBox.assertCentred(card, shot.width, shot.height)
-        val f = ControlBox.fractionUnchangedAround(shot, card) { _, _ -> FullScreenTestActivity.COLOR }
+        // #126: the dimming overlay is real now, so at Dimming level L the test app shows through
+        // dimmed to L x 10% (identical to the plain colour at level 10).
+        val expected = Dimming.dimmedPixel(FullScreenTestActivity.COLOR, Levels.dimming.value)
+        val f = ControlBox.fractionUnchangedAround(shot, card) { _, _ -> expected }
         assertTrue("only ${"%.1f".format(f * 100)}% of the pixels around the card show the test app (need 90%)", f >= 0.9)
     }
 
