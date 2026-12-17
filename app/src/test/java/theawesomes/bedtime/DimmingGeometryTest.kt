@@ -6,10 +6,9 @@ import org.junit.Test
 /**
  * Story #126, decision 3 geometry, pinned as a unit test: the dimming overlay paints the
  * display minus the current system-bar insets, so the app area dims while the bars' strips stay
- * undimmed. The end-to-end landscape tests (DimmingPixelsTest.coverage_*_landscape_*) are
- * SKIPPED on the emulator image used for testing because that image cannot rotate the display
- * (Dimming.rotateTo skips with an explicit justification); this test pins the same geometry
- * contract on the JVM, and landscape pixel coverage is verified on real devices (story #127).
+ * undimmed. This test pins the geometry contract on the JVM; the end-to-end portrait and
+ * landscape pixel coverage runs on the emulator in DimmingPixelsTest.coverage_* (Dimming.rotateTo
+ * fixes the display to the user rotation so the launcher cannot veto landscape).
  */
 class DimmingGeometryTest {
 
@@ -37,8 +36,8 @@ class DimmingGeometryTest {
     fun immersiveBarsHidden_zeroInsets_wholeScreenDimmed() {
         // A full-screen immersive app hides the system bars: zero insets, so the whole screen
         // dims. (Below API 30 the service also passes zero insets - there is no public insets
-        // source for this window type - so the bars dim too there; that limitation is flagged
-        // for review and does not affect the API 37 device the suite runs on.)
+        // source for this window type - so the bars dim too there; that limitation was accepted by
+        // the user in the #126 PR review and does not affect the API 37 device the suite runs on.)
         val area = overlayContentRect(
             width = 2400, height = 1080,
             insetsLeft = 0, insetsTop = 0, insetsRight = 0, insetsBottom = 0,
