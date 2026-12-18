@@ -13,7 +13,7 @@ import kotlin.math.sqrt
 /**
  * Story #127: the ruler for the spike's objective dB measurement. attenuationDb(before, after)
  * = 20 * log10(after / before) on RMS values. Defined edge cases: silence after the effect
- * (after == 0) is negative infinity; a non-positive "before", or a negative or NaN RMS, is
+ * (after == 0) is negative infinity; a non-positive "before", or a negative, NaN or infinite RMS, is
  * rejected with IllegalArgumentException. The result is never NaN.
  */
 class AttenuationTest {
@@ -63,6 +63,22 @@ class AttenuationTest {
     @Test
     fun negativeOrNaNInput_isRejected() {
         val bad = listOf(-1.0 to 0.5, 0.5 to -1.0, Double.NaN to 0.5, 0.5 to Double.NaN)
+        for ((b, a) in bad) {
+            try {
+                attenuationDb(b, a)
+                fail("($b, $a) must be rejected")
+            } catch (expected: IllegalArgumentException) {
+                assertTrue(true)
+            }
+        }
+    }
+
+    @Test
+    fun infiniteInput_isRejected() {
+        val bad = listOf(
+            Double.POSITIVE_INFINITY to 0.5, Double.NEGATIVE_INFINITY to 0.5,
+            0.5 to Double.POSITIVE_INFINITY, 0.5 to Double.NEGATIVE_INFINITY,
+        )
         for ((b, a) in bad) {
             try {
                 attenuationDb(b, a)
