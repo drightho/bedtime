@@ -8,5 +8,8 @@ package theawesomes.bedtime.audio
  * returns Double.NEGATIVE_INFINITY. Never NaN, never divides by zero.
  */
 fun attenuationDb(rmsBefore: Double, rmsAfter: Double): Double {
-    return 1.0 // stub, story #127: deliberately wrong
+    require(rmsBefore.isFinite() && rmsBefore > 0.0) { "rmsBefore must be finite and > 0, was $rmsBefore" }
+    require(rmsAfter.isFinite() && rmsAfter >= 0.0) { "rmsAfter must be finite and >= 0, was $rmsAfter" }
+    if (rmsAfter == 0.0) return Double.NEGATIVE_INFINITY
+    return 20.0 * kotlin.math.log10(rmsAfter / rmsBefore)
 }
