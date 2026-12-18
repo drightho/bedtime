@@ -336,6 +336,7 @@ const val TAG_QUIET_SLIDER = "quietSlider"
 const val TAG_DIMMING_LABEL = "dimmingLabel"
 const val TAG_QUIET_LABEL = "quietLabel"
 const val TAG_SPLASH = "splash"
+const val TAG_QUIET_NOTE = "quietNote"
 
 @Preview(showBackground = true)
 @Composable
