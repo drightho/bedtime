@@ -61,6 +61,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import theawesomes.bedtime.audio.QuietEffect
+import theawesomes.bedtime.audio.QuietState
 import theawesomes.bedtime.ui.theme.BedtimeTheme
 import theawesomes.bedtime.ui.theme.ControlBoxAccent
 import theawesomes.bedtime.ui.theme.ControlBoxBackground
@@ -245,6 +247,10 @@ fun MainScreen(
                             Text(stringResource(R.string.bedtime_is_on), style = MaterialTheme.typography.headlineMedium)
                             LevelSlider(stringResource(R.string.dimming), dimming, onDimmingChange, TAG_DIMMING_LABEL, TAG_DIMMING_SLIDER)
                             LevelSlider(stringResource(R.string.quiet), quiet, onQuietChange, TAG_QUIET_LABEL, TAG_QUIET_SLIDER)
+                            val quietState by QuietEffect.state.collectAsState()
+                            if (quietState is QuietState.Unreachable) {
+                                Text(stringResource(R.string.quiet_unreachable), Modifier.testTag(TAG_QUIET_NOTE))
+                            }
                             Button(onClick = onStop) { ButtonText(stringResource(R.string.stop)) }
                             if (state.notificationsOff) {
                                 Message(stringResource(R.string.notification_refused_warning))
@@ -336,6 +342,7 @@ const val TAG_QUIET_SLIDER = "quietSlider"
 const val TAG_DIMMING_LABEL = "dimmingLabel"
 const val TAG_QUIET_LABEL = "quietLabel"
 const val TAG_SPLASH = "splash"
+const val TAG_QUIET_NOTE = "quietNote"
 
 @Preview(showBackground = true)
 @Composable

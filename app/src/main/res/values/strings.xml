@@ -11,4 +11,5 @@
     <string name="notification_channel_name">Bedtime status</string>
     <string name="dimming">Dimming</string>
     <string name="quiet">Quiet</string>
+    <string name="quiet_unreachable">Quiet may not work on this audio output.</string>
 </resources>
