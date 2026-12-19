@@ -58,7 +58,19 @@ class QuietUnreachableTest {
 
     private val note get() = ControlBox.stringByName("quiet_unreachable")
 
-    private fun noteShown() = ControlBox.hasTag(rule, TAG_QUIET_NOTE)
+    /**
+     * The note is a plain Text inside the clickable Card, which merges its descendants: in the MERGED
+     * semantics tree the Text's test tag is folded into the Card's own tag and cannot be found. So
+     * it is looked up in the UNMERGED tree (as ControlBox.node(.., unmerged = true) does for inner tags).
+     */
+    private fun noteShown() = try {
+        rule.onAllNodes(androidx.compose.ui.test.hasTestTag(TAG_QUIET_NOTE), useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+    } catch (e: IllegalStateException) {
+        false // no Compose hierarchy (yet)
+    } catch (e: AssertionError) {
+        false
+    }
 
     private fun assertNoteShownInsideCard() {
         rule.waitUntil(5_000) { noteShown() }

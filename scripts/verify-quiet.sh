@@ -27,6 +27,13 @@
 # Usage: scripts/verify-quiet.sh [--no-clean-clone] [--no-device] [--keep-work]
 #   (same options and environment as scripts/verify-skeleton.sh). Set BASE_REF to the commit
 #   #128 started from to also check that earlier stories' tests and scripts are unchanged.
+#   QUIET_ONLY_E2E=1 runs only the build and the black-box end-to-end part (criteria b and f; it
+#   skips the static, unit, scope and connected-test steps and the nested scripts) for a quick
+#   check on the emulator. Unset (the default), the script runs everything as described above.
+#   QUIET_SKIP_SCOPE=1 skips only the nested child scripts (verify-controlbox/levels/dimming, which
+#   rerun the whole earlier suite about sixteen times in total and take hours). Everything else
+#   runs; this script's own connected run already executes every earlier story's tests too. The
+#   (scope) criterion is then not reported, unless BASE_REF is set (its unchanged-file checks run).
 
 set -uo pipefail
 
@@ -48,7 +55,11 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d -t verify-quiet.XXXXXX)"
 LOGDIR="$WORK/logs"
 mkdir -p "$LOGDIR"
-CRITERIA=(a b c d e f g man unit scope)
+E2E_ONLY="${QUIET_ONLY_E2E:-0}"
+SKIP_SCOPE="${QUIET_SKIP_SCOPE:-0}"
+if [[ "$E2E_ONLY" == 1 ]]; then CRITERIA=(b f)
+elif [[ "$SKIP_SCOPE" == 1 && -z "${BASE_REF:-}" ]]; then CRITERIA=(a b c d e f g man unit)
+else CRITERIA=(a b c d e f g man unit scope); fi
 # shellcheck source=scripts/verify-lib.sh
 source "$REPO/scripts/verify-lib.sh"
 
@@ -87,6 +98,7 @@ fi
 
 # ================================================================= man (static)
 section "man: manifest, application class, strings"
+if [[ "$E2E_ONLY" == 1 ]]; then info "skipped (QUIET_ONLY_E2E=1)"; else
 MAN="$SRC/app/src/main/AndroidManifest.xml"
 STR="$SRC/app/src/main/res/values/strings.xml"
 MAIN="$SRC/app/src/main/java/theawesomes/bedtime"
@@ -107,9 +119,11 @@ else
 fi
 check man "strings.xml has quiet_unreachable" bash -c "grep -q 'name=\"quiet_unreachable\"' '$STR'"
 check man "TAG_QUIET_NOTE is \"quietNote\"" bash -c "grep -q '^const val TAG_QUIET_NOTE = \"quietNote\"' '$MAIN/MainActivity.kt'"
+fi
 
 # ================================================================= unit
 section "unit: ./gradlew testDebugUnitTest (QuietGainTest)"
+if [[ "$E2E_ONLY" == 1 ]]; then info "skipped (QUIET_ONLY_E2E=1)"; else
 if gradle testDebugUnitTest --warning-mode all >"$LOGDIR/unit.log" 2>&1; then
     info "testDebugUnitTest succeeded"
 else
@@ -128,10 +142,13 @@ if [[ -d "$URES" ]]; then
 else
     fail unit "unit test results exist under $URES"
 fi
+fi
 
 # ================================================================= scope (git)
 section "scope: earlier stories' tests and scripts unchanged against ${BASE_REF:-(no BASE_REF)}"
-if [[ -z "$BASE_REF" ]]; then
+if [[ "$E2E_ONLY" == 1 ]]; then
+    info "skipped (QUIET_ONLY_E2E=1)"
+elif [[ -z "$BASE_REF" ]]; then
     info "skipped: no BASE_REF (set it to the commit #128 started from to check #128's scope)"
 elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in scripts/verify-lib.sh scripts/verify-skeleton.sh scripts/verify-service.sh scripts/verify-controlbox.sh scripts/verify-levels.sh scripts/verify-dimming.sh; do
@@ -164,6 +181,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell wm dismiss-keyguard >/dev/null 2>&1
 
     section "(a)-(g) ./gradlew connectedDebugAndroidTest"
+    if [[ "$E2E_ONLY" == 1 ]]; then info "skipped (QUIET_ONLY_E2E=1)"; else
     rm -rf "$SRC/app/build/outputs/androidTest-results"
     if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
         info "connectedDebugAndroidTest succeeded"
@@ -177,6 +195,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
             if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
         done
     done
+    fi
 fi
 
 # ================================================================= black-box end to end (emulator only)
@@ -241,7 +260,9 @@ if [[ "$DEVICE_OK" == 1 ]]; then
             if wait_until 15 dp_on_session0; then pass b "round $round: launcher open (stored Quiet level 1) -> an enabled Dynamics Processing on session 0 is held by Bedtime's process"
             else fail b "round $round: launcher open (stored Quiet level 1) -> an enabled Dynamics Processing on session 0 is held by Bedtime's process"; fi
             if [[ "$round" == 1 ]]; then
-                if tap_text Stop; then
+                # The launcher open shows the splash first, then the card; the effect is already on during the
+                # splash, so wait for the Stop button to appear (tap_text taps it at the first success).
+                if wait_until 15 tap_text Stop; then
                     stopped() { ! dp_on_session0 && ! svc_running; }
                     if wait_until 15 stopped; then pass f "round 1: tapping Stop removes the session-0 effect and the service"
                     else fail f "round 1: tapping Stop removes the session-0 effect and the service"; fi
@@ -265,6 +286,8 @@ fi
 # ================================================================= scope regression
 section "scope regression: verify-dimming.sh, verify-levels.sh, verify-controlbox.sh (each runs the earlier scripts)"
 for child in verify-controlbox.sh verify-levels.sh verify-dimming.sh; do
+    [[ "$E2E_ONLY" == 1 ]] && { info "$child skipped (QUIET_ONLY_E2E=1)"; continue; }
+    [[ "$SKIP_SCOPE" == 1 ]] && { info "$child skipped (QUIET_SKIP_SCOPE=1)"; continue; }
     log="$LOGDIR/$child.log"
     if [[ -f "$SRC/scripts/$child" ]]; then
         # BASE_REF is blanked: each child's own scope checks hardcode its own story's exceptions.

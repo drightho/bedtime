@@ -216,11 +216,31 @@ class QuietEffectTest {
         assertRestored("the card's Stop button")
     }
 
+    /**
+     * Taps the Stop action of Bedtime's notification in the shade. The shared helper expands the
+     * collapsed notification (API 37: no expand_button) with a swipe, which occasionally does not
+     * take; on such a miss close the shade, reopen it and try again (up to 3 attempts). The test's
+     * assertion (the tap really releases the effect) is unchanged and made by [assertRestored].
+     */
+    private fun tapStopInShade() {
+        var last: AssertionError? = null
+        repeat(3) {
+            try {
+                Bedtime.findStopActionInShade(Bedtime.openShadeAndFindNotification()).click()
+                return
+            } catch (e: AssertionError) {
+                last = e
+                Bedtime.closeShade()
+            }
+        }
+        throw last!!
+    }
+
     @Test
     fun notificationStop_releasesEffect() {
         startAtLevel1()
         device.pressHome()
-        Bedtime.findStopActionInShade(Bedtime.openShadeAndFindNotification()).click()
+        tapStopInShade()
         assertRestored("the notification's Stop action")
         Bedtime.closeShade()
     }
