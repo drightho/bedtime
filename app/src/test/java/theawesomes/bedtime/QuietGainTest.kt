@@ -17,6 +17,10 @@ import kotlin.math.log10
  * false when any active output type is Bluetooth, USB, HDMI, IP/cast or BUS (decision of 2026-12-18:
  * only the built-in speaker and wired headphones are "reached").
  *
+ * The reachability list is of CONNECTED outputs (AudioManager.getDevices), not of the one the sound is routed
+ * to, and it follows the owner's list: USB headset (22) is flagged like the other USB types. Type 25 (remote
+ * submix) is deliberately not pinned either way.
+ *
  * This is the EXACT evidence for (a) and (b). That the sound really is that much quieter is the
  * #127 real-device measurement (-21.4 dB for -20 dB); the headless -no-audio emulator cannot hear.
  */
@@ -109,7 +113,7 @@ class QuietGainTest {
 
     @Test
     fun builtInAndWiredOutputs_areReachable() {
-        assertTrue(quietReachable(setOf(1, 2, 3, 4, 18, 25)))
+        assertTrue(quietReachable(setOf(1, 2, 3, 4, 18)))
     }
 
     @Test

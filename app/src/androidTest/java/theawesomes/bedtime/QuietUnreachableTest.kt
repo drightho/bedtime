@@ -41,6 +41,7 @@ class QuietUnreachableTest {
 
     @Volatile private var outputs: Set<Int> = setOf(2)
     private lateinit var sink: FakeGainSink
+    private lateinit var effect: QuietEffect
 
     @Before
     fun setUp() {
@@ -48,7 +49,7 @@ class QuietUnreachableTest {
         Bedtime.grantAll()
         sink = FakeGainSink()
         outputs = setOf(2)
-        Quiet.install(sink) { _: Context -> outputs }
+        effect = Quiet.install(sink) { _: Context -> outputs }
         ControlBox.setLevels(10, 10)
     }
 
@@ -129,6 +130,50 @@ class QuietUnreachableTest {
         assertEquals(QuietState.Active, QuietEffect.state.value)
         Bedtime.assertStays("no note after a reachable restart", 1_500) { !noteShown() }
         assertFalse(noteShown())
+    }
+
+    /** (g) both at once: the effect failing wins (Reason.EFFECT), whatever the output is. */
+    @Test
+    fun effectFailureAndFlaggedOutput_isEffect() {
+        sink.openResult = false
+        outputs = setOf(2, 8)
+        ControlBox.openOn(rule)
+        waitFor("open() was tried") { sink.openCalls.get() == 1 }
+        assertEquals(QuietState.Unreachable(Reason.EFFECT), QuietEffect.state.value)
+        assertNoteShownInsideCard()
+        effect.refreshOutputs()
+        assertEquals("a refresh does not turn EFFECT into OUTPUT", QuietState.Unreachable(Reason.EFFECT), QuietEffect.state.value)
+        outputs = setOf(2)
+        effect.refreshOutputs()
+        assertEquals("a refresh does not hide an effect failure", QuietState.Unreachable(Reason.EFFECT), QuietEffect.state.value)
+        assertTrue(noteShown())
+    }
+
+    /**
+     * (g) a late-connected output: contract `QuietEffect.refreshOutputs()` re-evaluates the injected output
+     * provider (the real AudioDeviceCallback calls it too; a callback cannot be triggered on the emulator).
+     * Start on {2}, the provider turns into {2,8} (Bluetooth A2DP connected), refresh: the note appears;
+     * back to {2}, refresh: it clears. The effect stays open throughout.
+     */
+    @Test
+    fun outputConnectedLater_refreshOutputs_showsNote_thenClearsIt() {
+        ControlBox.openOn(rule)
+        waitFor("effect opened") { sink.openCalls.get() == 1 }
+        assertEquals(QuietState.Active, QuietEffect.state.value)
+        assertFalse(noteShown())
+
+        outputs = setOf(2, 8)
+        effect.refreshOutputs()
+        Quiet.assertTrueEventually("state Unreachable(OUTPUT) after the refresh") { QuietEffect.state.value == QuietState.Unreachable(Reason.OUTPUT) }
+        assertNoteShownInsideCard()
+
+        outputs = setOf(2)
+        effect.refreshOutputs()
+        Quiet.assertTrueEventually("state Active after the output is gone") { QuietEffect.state.value == QuietState.Active }
+        rule.waitUntil(5_000) { !noteShown() }
+        assertEquals("the effect stayed open the whole time", 1, sink.openCalls.get())
+        assertEquals(0, sink.closeCalls.get())
+        assertTrue("Bedtime keeps running", isServiceForeground())
     }
 
     /**

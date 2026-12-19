@@ -71,7 +71,12 @@ class QuietLatencyTest {
     @Test
     fun level5to10_withinBand_noRestart() = change(5, 10)
 
-    /** Through the real slider: dragged 10 -> 2, every level passed is applied and the effect is never re-created. */
+    /**
+     * Through the real slider: dragged 10 -> 2 with the finger down. The gains the effect received are
+     * all points of the 0.1 x L curve, never go up during a downward drag, end at level 2's gain, and the
+     * effect is never re-created. (Which intermediate levels the drag passes depends on touch sampling,
+     * so no particular intermediate level is required.)
+     */
     @Test
     fun dragSlider_appliesEachLevel_withoutRestart() {
         Stored.dragSliderTo(QUIET_SLIDER, Levels.quiet, 2)
@@ -79,6 +84,11 @@ class QuietLatencyTest {
         assertTrue("service still running", isServiceForeground())
         assertEquals(1, sink.openCalls.get())
         assertEquals(0, sink.closeCalls.get())
-        assertTrue("setGainDb was called for the dragged levels: ${sink.gains}", sink.gains.size >= 2)
+        val gains = sink.gains.toList()
+        val curve = (1..10).map { Quiet.expectedDb(it) }
+        assertTrue("setGainDb was called: $gains", gains.isNotEmpty())
+        assertTrue("every applied gain is a point of the curve: $gains", gains.all { g -> curve.any { Quiet.near(g, it, 0.01f) } })
+        assertTrue("gains never rise during a downward drag: $gains", gains.zipWithNext().all { (a, b) -> b <= a + 0.01f })
+        assertTrue("the last gain is level 2's: $gains", Quiet.near(gains.last(), Quiet.expectedDb(2), 0.01f))
     }
 }

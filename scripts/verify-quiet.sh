@@ -4,12 +4,18 @@
 # Prints one PASS/FAIL line per check and a summary per criterion (a)-(g) plus man, unit and
 # scope; exits 0 only if every criterion passes. Built on scripts/verify-lib.sh:
 #   - unit: QuietGainTest (JVM): the gain curve 0.1 x L, dB, clamping, the output-reachability table;
-#   - man (static): MODIFY_AUDIO_SETTINGS in the MAIN manifest, BedtimeApp declared as the
-#     application class and registering QuietEffect.shared, the string `quiet_unreachable`;
+#   - man (static): the BUILT APK's manifest (aapt2, not a grep that comments could satisfy) requests
+#     MODIFY_AUDIO_SETTINGS and names theawesomes.bedtime.BedtimeApp as the application class; the string
+#     `quiet_unreachable`. That BedtimeApp registers QuietEffect.shared is checked by BEHAVIOUR, below;
 #   - device: ./gradlew connectedDebugAndroidTest on the headless -no-audio emulator
 #     Medium_Phone_API_37.0; each named test must be present, run (not skipped) and passed;
-#   - the real-effect smoke test (QuietEffectTest#realDynamicsSink_openSetReadClose) is the only
-#     test that may skip; skipped prints INFO, passed prints PASS (b), never a failure;
+#   - the two real-sink tests (real DynamicsProcessing, dumpsys media.audio_flinger, a playing
+#     AudioTrack) are hard requirements on the emulator: a skip or a failure FAILS the script;
+#   - black-box end to end (adb only, no test APK involved, emulator only): force-stop Bedtime,
+#     open it from the launcher with stored Quiet level 1, `dumpsys media.audio_flinger` must show an
+#     enabled Dynamics Processing on session 0 held by Bedtime's process; Stop removes it; start again,
+#     force-stop, it is gone (process death). This covers BedtimeApp's registration, the real
+#     DynamicsGainSink and (f) including force-stop;
 #   - scope: verify-dimming.sh, verify-levels.sh and verify-controlbox.sh (each runs the earlier
 #     ones) run as child scripts; with BASE_REF set, earlier tests and scripts must be unchanged.
 #
@@ -51,12 +57,12 @@ QE="QuietEffectTest"
 
 declare -A CONNECTED=(
     [a]="$QE#level10_effectiveGainIsZeroDb $QE#levelBackTo10_returnsToZeroDb"
-    [b]="$QE#start_opensEffectOnce_atTheSavedLevel $QE#everyLevel_setsItsGain_onTheSameEffect $QE#dragQuietSlider_setsEffectGain"
+    [b]="$QE#start_opensEffectOnce_atTheSavedLevel $QE#everyLevel_setsItsGain_onTheSameEffect $QE#dragQuietSlider_setsEffectGain $QE#realDynamicsSink_openSetReadClose_listedOnSession0 $QE#realDynamicsSink_gainChangesInPlace_whilePlaybackKeepsAdvancing"
     [c]="$QE#atLowestMusicVolume_effectStaysActive_minus20dB"
     [d]="QuietLatencyTest#level10to1_withinBand_noRestart QuietLatencyTest#level1to5_withinBand_noRestart QuietLatencyTest#level5to10_withinBand_noRestart QuietLatencyTest#dragSlider_appliesEachLevel_withoutRestart"
     [e]="$QE#streamVolumesAndRingerMode_unchanged_beforeDuringAfter"
     [f]="$QE#stopIntent_releasesEffect $QE#cardStopButton_releasesEffect $QE#notificationStop_releasesEffect $QE#serviceDestroy_releasesEffect $QE#secondCycle_reappliesCurrentLevel_andReleasesAgain"
-    [g]="QuietUnreachableTest#effectCannotOpen_showsNote_bedtimeKeepsRunning QuietUnreachableTest#outputNotCovered_showsNote_effectStaysOpen QuietUnreachableTest#reachable_showsNoNote QuietUnreachableTest#noteClearedAtStop_andAbsentAtNextReachableStart QuietUnreachableTest#systemOutputTypes_matchesAudioManager"
+    [g]="QuietUnreachableTest#effectCannotOpen_showsNote_bedtimeKeepsRunning QuietUnreachableTest#outputNotCovered_showsNote_effectStaysOpen QuietUnreachableTest#reachable_showsNoNote QuietUnreachableTest#effectFailureAndFlaggedOutput_isEffect QuietUnreachableTest#outputConnectedLater_refreshOutputs_showsNote_thenClearsIt QuietUnreachableTest#noteClearedAtStop_andAbsentAtNextReachableStart QuietUnreachableTest#systemOutputTypes_matchesAudioManager"
     [man]="$QE#modifyAudioSettings_isRequestedByBedtime"
 )
 # unit test -> criterion
@@ -84,24 +90,23 @@ section "man: manifest, application class, strings"
 MAN="$SRC/app/src/main/AndroidManifest.xml"
 STR="$SRC/app/src/main/res/values/strings.xml"
 MAIN="$SRC/app/src/main/java/theawesomes/bedtime"
-check man "the MAIN manifest requests MODIFY_AUDIO_SETTINGS (the session-0 effect needs it)" \
-    python3 -I - "$MAN" <<'PY'
-import sys, xml.etree.ElementTree as ET
-NS = "{http://schemas.android.com/apk/res/android}"
-root = ET.parse(sys.argv[1]).getroot()
-assert any(p.get(NS + "name") == "android.permission.MODIFY_AUDIO_SETTINGS" for p in root.findall("uses-permission")), "not requested"
-PY
-check man "the manifest declares BedtimeApp as the application class (android:name=.BedtimeApp)" \
-    python3 -I - "$MAN" <<'PY'
-import sys, xml.etree.ElementTree as ET
-NS = "{http://schemas.android.com/apk/res/android}"
-app = ET.parse(sys.argv[1]).getroot().find("application")
-assert app.get(NS + "name") in (".BedtimeApp", "theawesomes.bedtime.BedtimeApp"), app.get(NS + "name")
-PY
-check man "BedtimeApp registers QuietEffect.shared in Effects.registered" \
-    bash -c "grep -q 'class BedtimeApp' '$MAIN/BedtimeApp.kt' && grep -q 'Effects.registered' '$MAIN/BedtimeApp.kt' && grep -q 'QuietEffect.shared' '$MAIN/BedtimeApp.kt'"
+if [[ "$BUILD_OK" == 1 ]]; then
+    check man "the built APK requests MODIFY_AUDIO_SETTINGS (aapt2 dump permissions)" \
+        bash -c "'$AAPT2' dump permissions '$APK' | grep -q \"name='android.permission.MODIFY_AUDIO_SETTINGS'\""
+    check man "the built APK's application element names theawesomes.bedtime.BedtimeApp (aapt2 dump xmltree)" \
+        python3 -I -c '
+import re, subprocess, sys
+out = subprocess.run([sys.argv[1], "dump", "xmltree", "--file", "AndroidManifest.xml", sys.argv[2]], capture_output=True, text=True, check=True).stdout
+app = out.split("E: application", 1)[1].split("E: ", 1)[0]
+m = re.search(r"android:name\(0x01010003\)=\"([^\"]+)\"", app)
+assert m and m.group(1) in (".BedtimeApp", "theawesomes.bedtime.BedtimeApp"), m and m.group(1)
+' "$AAPT2" "$APK"
+else
+    fail man "the built APK requests MODIFY_AUDIO_SETTINGS (no build)"
+    fail man "the built APK names BedtimeApp as the application class (no build)"
+fi
 check man "strings.xml has quiet_unreachable" bash -c "grep -q 'name=\"quiet_unreachable\"' '$STR'"
-check man "TAG_QUIET_NOTE is \"quietNote\"" bash -c "grep -q 'const val TAG_QUIET_NOTE = \"quietNote\"' '$MAIN/MainActivity.kt'"
+check man "TAG_QUIET_NOTE is \"quietNote\"" bash -c "grep -q '^const val TAG_QUIET_NOTE = \"quietNote\"' '$MAIN/MainActivity.kt'"
 
 # ================================================================= unit
 section "unit: ./gradlew testDebugUnitTest (QuietGainTest)"
@@ -172,14 +177,89 @@ if [[ "$DEVICE_OK" == 1 ]]; then
             if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
         done
     done
-    # The real DynamicsProcessing smoke test: may skip on an image that cannot create the effect.
-    smoke="$APP_ID.$QE#realDynamicsSink_openSetReadClose"
-    out="$(junit_passed "$RES" "$smoke" 2>&1)"
-    case "$out" in
-        passed)  pass b "real session-0 DynamicsProcessing opened, set, read back and released on $AVD" ;;
-        skipped) info "real-effect smoke test SKIPPED on $AVD (the emulator could not open a session-0 DynamicsProcessing); only the fake-sink tests ran" ;;
-        *)       fail b "real-effect smoke test did not fail ($out)" ;;
-    esac
+fi
+
+# ================================================================= black-box end to end (emulator only)
+section "end to end (adb only): launcher open -> session-0 effect -> Stop / force-stop -> gone"
+# Parses `dumpsys media.audio_flinger`: exit 0 when an ENABLED "Dynamics Processing" effect on session 0
+# lists the given pid as a client (format: "N effects for session S", "Effect ID n:", the values line under
+# "Session State Registered Internal Enabled Suspended:", "- name: ...", then a Clients table).
+dp_on_session0() {
+    local pid; pid="$(adbs pidof "$APP_ID" | awk '{print $1}')"
+    [[ -n "$pid" ]] || return 1
+    adbs dumpsys media.audio_flinger | python3 -I -c '
+import re, sys
+pid = sys.argv[1]; text = sys.stdin.read()
+for chain in re.split(r"(?=^\s*\d+ effects for session \d+)", text, flags=re.M):
+    m = re.match(r"\s*\d+ effects for session (\d+)", chain)
+    if not m or m.group(1) != "0": continue
+    for blk in re.split(r"(?=^\s*Effect ID \d+:\s*$)", chain, flags=re.M)[1:]:
+        blk = blk.split("HAL dump")[0]
+        v = re.search(r"^\s*\d+\s+\d+\s+([yn])\s+([yn])\s+([yn])\s+([yn])\s*$", blk, re.M)
+        if v and v.group(3) == "y" and "name: Dynamics Processing" in blk and re.search(r"^\s*" + pid + r"\s+\d+\s+(yes|no)", blk, re.M):
+            sys.exit(0)
+sys.exit(1)' "$pid"
+}
+tap_text() {
+    adbs uiautomator dump /sdcard/verify-quiet.xml >/dev/null
+    adbs cat /sdcard/verify-quiet.xml | python3 -I -c '
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.fromstring(sys.stdin.read()).iter("node"):
+    if n.get("text") == sys.argv[1]:
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds"))); print((l + r) // 2, (t + b) // 2); break' "$1" \
+        | { read -r x y; [[ -n "${x:-}" ]] || exit 1; adbs input tap "$x" "$y"; }
+}
+launcher_open() { adbs am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP_ID/.MainActivity" >/dev/null; }
+seed_level1() {
+    printf '%s' '<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><int name="dimming" value="10" /><int name="quiet" value="1" /></map>' >"$LOGDIR/bedtime.xml"
+    "$ADB" push "$LOGDIR/bedtime.xml" /data/local/tmp/verify-quiet-bedtime.xml >/dev/null 2>&1 \
+        && adbs "run-as $APP_ID sh -c 'mkdir -p shared_prefs && cp /data/local/tmp/verify-quiet-bedtime.xml shared_prefs/bedtime.xml'" >/dev/null
+}
+grant_all() {
+    adbs pm grant "$APP_ID" android.permission.POST_NOTIFICATIONS >/dev/null
+    local svc="$APP_ID/.DimmingService" stable=0
+    for _ in $(seq 1 20); do
+        if [[ "$(adbs settings get secure enabled_accessibility_services)" != *"$svc"* ]]; then
+            adbs settings put secure enabled_accessibility_services "$svc" >/dev/null
+            adbs settings put secure accessibility_enabled 1 >/dev/null; stable=0
+        else stable=$((stable + 1)); (( stable >= 3 )) && return 0; fi
+        sleep 1
+    done
+    return 1
+}
+if [[ "$DEVICE_OK" == 1 ]]; then
+    if [[ "${ANDROID_SERIAL:-}" != emulator-* ]]; then
+        fail b "end to end: refusing to run on '${ANDROID_SERIAL:-}' (emulators only)"; fail f "end to end: emulators only"
+    # gradle's connected run uninstalled the app: put it back, with permissions granted.
+    elif "$ADB" install -r -g "$APK" >"$LOGDIR/e2e-install.log" 2>&1; then
+        for round in 1 2; do
+            adbs am force-stop "$APP_ID"
+            seed_level1
+            grant_all
+            adbs input keyevent KEYCODE_WAKEUP; adbs wm dismiss-keyguard >/dev/null
+            launcher_open
+            if wait_until 15 dp_on_session0; then pass b "round $round: launcher open (stored Quiet level 1) -> an enabled Dynamics Processing on session 0 is held by Bedtime's process"
+            else fail b "round $round: launcher open (stored Quiet level 1) -> an enabled Dynamics Processing on session 0 is held by Bedtime's process"; fi
+            if [[ "$round" == 1 ]]; then
+                if tap_text Stop; then
+                    stopped() { ! dp_on_session0 && ! svc_running; }
+                    if wait_until 15 stopped; then pass f "round 1: tapping Stop removes the session-0 effect and the service"
+                    else fail f "round 1: tapping Stop removes the session-0 effect and the service"; fi
+                else fail f "round 1: the Stop button was found and tapped"; fi
+            else
+                pid="$(adbs pidof "$APP_ID" | awk '{print $1}')"
+                adbs am force-stop "$APP_ID"
+                gone() { adbs dumpsys media.audio_flinger | python3 -I -c '
+import re, sys
+t = sys.stdin.read(); sys.exit(1 if re.search(r"^\s*" + sys.argv[1] + r"\s+\d+\s+(yes|no)\s", t, re.M) and "Dynamics Processing" in t else 0)' "${pid:-0}"; }
+                if wait_until 15 gone; then pass f "round 2: force-stop (process death) releases the session-0 effect"
+                else fail f "round 2: force-stop (process death) releases the session-0 effect"; fi
+            fi
+        done
+    else
+        fail b "end to end: installing the app APK (see $LOGDIR/e2e-install.log)"
+        fail f "end to end: installing the app APK"
+    fi
 fi
 
 # ================================================================= scope regression

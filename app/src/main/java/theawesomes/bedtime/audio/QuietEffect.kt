@@ -23,6 +23,9 @@ class QuietEffect(
 
     override fun remove(context: Context) = Unit
 
+    /** STUB. Contract: re-evaluates the output provider now (the AudioDeviceCallback calls it too); EFFECT failure keeps priority. */
+    fun refreshOutputs() = Unit
+
     companion object {
         private val stateFlow = MutableStateFlow<QuietState>(QuietState.Off)
 

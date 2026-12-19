@@ -8,7 +8,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -263,32 +262,71 @@ class QuietEffectTest {
         assertEquals(1, sink.openCalls.get())
     }
 
-    // ------------------------------------------------------------------ real effect smoke test
+    // ------------------------------------------------------------------ the real effect (NOT a fake): hard requirements
 
     /**
-     * The ONLY test that may skip: the real session-0 DynamicsProcessing sink on this emulator.
-     * Skipped (assumption failure) if the emulator cannot create/enable the effect; the verify
-     * script then prints INFO, not PASS. If it opens: gain set and read back, close() releases,
-     * a second close() is harmless.
+     * The real session-0 DynamicsProcessing sink on Medium_Phone_API_37.0. NOT skippable: with
+     * MODIFY_AUDIO_SETTINGS the effect opens on this emulator (verified when this test was written), so a
+     * sink that cannot open there is a failure, not an assumption. open() succeeds, `dumpsys
+     * media.audio_flinger` lists one enabled "Dynamics Processing" effect on session 0 for this process
+     * while it is open and none after close(), the gain is set and read back, close() is idempotent.
      */
     @Test
-    fun realDynamicsSink_openSetReadClose() {
+    fun realDynamicsSink_openSetReadClose_listedOnSession0() {
         val real = DynamicsGainSink()
         assertNull("nothing is open before open()", real.appliedGainDb())
-        val opened = real.open()
-        assumeTrue("the real session-0 DynamicsProcessing could not be opened on this device", opened)
+        assertTrue("no Dynamics Processing of this process on session 0 before open(): ${Quiet.ownSession0Effects()}", Quiet.ownSession0Effects().isEmpty())
+        assertTrue("the real session-0 DynamicsProcessing must open on this emulator (needs MODIFY_AUDIO_SETTINGS)", real.open())
         try {
+            val listed = Quiet.ownSession0Effects()
+            assertEquals("exactly one enabled effect on session 0 while open: ${Quiet.dumpedEffects()}", 1, listed.size)
             real.setGainDb(-20f)
             assertTrue("read back ${real.appliedGainDb()}", Quiet.near(real.appliedGainDb(), -20f, 0.1f))
             real.setGainDb(-6f)
             assertTrue("read back ${real.appliedGainDb()}", Quiet.near(real.appliedGainDb(), -6f, 0.1f))
             real.setGainDb(0f)
             assertTrue("read back ${real.appliedGainDb()}", Quiet.near(real.appliedGainDb(), 0f, 0.01f))
+            assertEquals("same effect after three gain changes", listed.single().id, Quiet.ownSession0Effects().single().id)
         } finally {
             real.close()
         }
         assertNull("released by close()", real.appliedGainDb())
+        Quiet.assertTrueEventually("effect no longer listed after close(): ${Quiet.dumpedEffects()}") { Quiet.ownSession0Effects().isEmpty() }
         real.close() // idempotent
         assertNull(real.appliedGainDb())
+    }
+
+    /**
+     * The real sink with real media playing: a USAGE_MEDIA AudioTrack plays while the gain goes
+     * -20 -> -6 -> 0 dB through the real sink. The track stays PLAYING and its playback head keeps
+     * advancing (it does under -no-audio, about 44,000 frames/s; this cannot show loudness), and the effect is
+     * changed IN PLACE: the same effect id stays enabled on session 0 in dumpsys (a sink that rebuilds the
+     * DynamicsProcessing inside setGainDb gets a new id and fails). After close() the track still plays.
+     */
+    @Test
+    fun realDynamicsSink_gainChangesInPlace_whilePlaybackKeepsAdvancing() {
+        val real = DynamicsGainSink()
+        val track = Quiet.Playback()
+        try {
+            assertTrue("track plays", track.isPlaying)
+            assertTrue("head advances before the effect", track.advances())
+            assertTrue("the real sink must open on this emulator", real.open())
+            val id = Quiet.ownSession0Effects().singleOrNull()?.id
+            assertTrue("one enabled effect of this process on session 0 while open: ${Quiet.dumpedEffects()}", id != null)
+            for (db in listOf(-20f, -6f, 0f)) {
+                real.setGainDb(db)
+                assertTrue("read back for $db dB: ${real.appliedGainDb()}", Quiet.near(real.appliedGainDb(), db, 0.1f))
+                assertTrue("track still PLAYING at $db dB", track.isPlaying)
+                assertTrue("head advances at $db dB", track.advances())
+                assertEquals("same effect id at $db dB (updated in place, not rebuilt)", id, Quiet.ownSession0Effects().singleOrNull()?.id)
+            }
+            real.close()
+            Quiet.assertTrueEventually("effect gone from dumpsys after close()") { Quiet.ownSession0Effects().isEmpty() }
+            assertTrue("track still PLAYING after close()", track.isPlaying)
+            assertTrue("head advances after close()", track.advances())
+        } finally {
+            real.close()
+            track.stop()
+        }
     }
 }

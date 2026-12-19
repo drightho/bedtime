@@ -3,7 +3,11 @@ package theawesomes.bedtime
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
+import android.media.AudioAttributes
+import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Process
 import android.os.SystemClock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -99,5 +103,75 @@ object Quiet {
         val end = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < end) { if (cond()) return; Thread.sleep(20) }
         assertTrue("timed out after ${timeoutMs}ms: $what", cond())
+    }
+
+    // ------------------------------------------------------------------ dumpsys media.audio_flinger
+
+    /** One effect of the output mix as `dumpsys media.audio_flinger` lists it. */
+    data class DumpedEffect(val id: Int, val session: Int, val name: String, val enabled: Boolean, val clientPids: List<Int>)
+
+    /**
+     * The effects listed under "N effects for session S" in `dumpsys media.audio_flinger` (shell, via
+     * UiAutomation). Format checked on Medium_Phone_API_37.0: after the header comes `Effect ID 11:`, then the
+     * line `Session State Registered Internal Enabled Suspended:` and the values `00000 003 y n y n`
+     * (Enabled is the 3rd y/n), `- name: Dynamics Processing`, and a Clients table with the client pid first.
+     * The dump prints NO gain value, so the gain is checked through the sink's own read-back instead.
+     */
+    fun dumpedEffects(): List<DumpedEffect> {
+        val out = mutableListOf<DumpedEffect>()
+        var session = -1
+        var id = -1; var name = ""; var enabled = false; var pids = mutableListOf<Int>()
+        var inClients = false; var inBlock = false
+        fun flush() { if (inBlock) out += DumpedEffect(id, session, name, enabled, pids); inBlock = false; pids = mutableListOf(); inClients = false }
+        for (line in Bedtime.shell("dumpsys media.audio_flinger").lines()) {
+            Regex("""^\s*(\d+) effects for session (\d+)""").find(line)?.let { flush(); session = it.groupValues[2].toInt(); return@let }
+            Regex("""^\s*Effect ID (\d+):\s*$""").find(line)?.let { flush(); id = it.groupValues[1].toInt(); name = ""; enabled = false; inBlock = true; return@let }
+            if (!inBlock) continue
+            if (line.contains("HAL dump")) { flush(); continue }
+            Regex("""^\s*\d+\s+\d+\s+([yn])\s+([yn])\s+([yn])\s+([yn])\s*$""").find(line)?.let { enabled = it.groupValues[3] == "y" }
+            Regex("""- name: (.*)$""").find(line)?.let { name = it.groupValues[1].trim() }
+            if (line.contains("Pid Priority Ctrl")) { inClients = true; continue }
+            if (inClients) Regex("""^\s*(\d+)\s+\d+\s+(yes|no)""").find(line)?.let { pids += it.groupValues[1].toInt() } ?: run { inClients = false }
+        }
+        flush()
+        return out
+    }
+
+    /** Enabled Dynamics Processing effects on session 0 held by THIS process (the instrumentation runs in the app's process). */
+    fun ownSession0Effects(): List<DumpedEffect> =
+        dumpedEffects().filter { it.session == 0 && it.name == "Dynamics Processing" && it.enabled && Process.myPid() in it.clientPids }
+
+    // ------------------------------------------------------------------ a real USAGE_MEDIA track
+
+    /** A looping 44.1 kHz mono tone on a USAGE_MEDIA AudioTrack; [stop] ends and releases it. */
+    class Playback {
+        private val sr = 44_100
+        private val track: AudioTrack
+        @Volatile private var running = true
+        private val writer: Thread
+
+        init {
+            val min = AudioTrack.getMinBufferSize(sr, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            track = AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(sr).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(min * 4).setTransferMode(AudioTrack.MODE_STREAM).build()
+            track.play()
+            val tone = ShortArray(4_410) { (8_000 * Math.sin(it * 0.1)).toInt().toShort() }
+            writer = Thread { while (running) track.write(tone, 0, tone.size) }.also { it.start() }
+        }
+
+        val isPlaying get() = track.playState == AudioTrack.PLAYSTATE_PLAYING
+        /** Frames the track has played; keeps advancing under -no-audio (checked: about 44,000 frames per second). */
+        val head get() = track.playbackHeadPosition
+
+        /** True if the head advanced by at least [minFrames] within [windowMs]. */
+        fun advances(windowMs: Long = 500, minFrames: Int = 10_000): Boolean {
+            val h0 = head
+            Thread.sleep(windowMs)
+            return head - h0 >= minFrames
+        }
+
+        fun stop() { running = false; writer.join(2_000); try { track.stop() } catch (_: IllegalStateException) {}; track.release() }
     }
 }
