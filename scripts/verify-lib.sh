@@ -84,6 +84,25 @@ else
 fi
 
 gradle() { (cd "$SRC" && ./gradlew "$@"); }
+
+# Shared options for running the acceptance scripts together (see scripts/verify-all.sh):
+#   VERIFY_NO_CHILDREN=1     do not run the child scripts (verify-service/skeleton/controlbox/levels/
+#                            dimming); a criterion that only the children would check is then
+#                            reported as skipped instead of failing with "no checks ran".
+#   VERIFY_REUSE_CONNECTED=1 do not run ./gradlew connectedDebugAndroidTest again: reuse the results
+#                            of the one full run that verify-all.sh did in this same $SRC (marked by
+#                            $SRC/.verify-shared-connected-ok). The scripts parse the same result XML.
+# Unset (the default), every script behaves exactly as before.
+NO_CHILDREN="${VERIFY_NO_CHILDREN:-0}"
+SHARED_OK="$SRC/.verify-shared-connected-ok"
+# connected_run <logfile>: ./gradlew connectedDebugAndroidTest, or its shared results (see above).
+connected_run() {
+    if [[ "${VERIFY_REUSE_CONNECTED:-0}" == 1 ]]; then
+        if [[ -f "$SHARED_OK" ]]; then echo "reused the shared full connected run in $SRC" >"$1"; return 0; fi
+        echo "VERIFY_REUSE_CONNECTED=1 but no successful shared connected run in $SRC" >"$1"; return 1
+    fi
+    gradle connectedDebugAndroidTest --warning-mode all >"$1" 2>&1
+}
 tracked() { git -C "$SRC" ls-files --error-unmatch -- "$1"; }
 
 # Parses JUnit XML results under $1. OK when:
@@ -192,7 +211,9 @@ print_summary() {
     section "Summary for commit $COMMIT"
     FAILED=0
     for c in "${CRITERIA[@]}"; do
-        if (( CRIT_CHECKS[$c] == 0 )); then
+        if (( CRIT_CHECKS[$c] == 0 )) && [[ "$NO_CHILDREN" == 1 ]]; then
+            printf '  (%s) SKIPPED  checked only by the child scripts (VERIFY_NO_CHILDREN=1)\n' "$c"
+        elif (( CRIT_CHECKS[$c] == 0 )); then
             printf '  (%s) FAIL  no checks ran\n' "$c"; FAILED=1
         elif (( CRIT_FAILS[$c] > 0 )); then
             printf '  (%s) FAIL  %d of %d checks failed\n' "$c" "${CRIT_FAILS[$c]}" "${CRIT_CHECKS[$c]}"; FAILED=1

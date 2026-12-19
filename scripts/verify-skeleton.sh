@@ -350,7 +350,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     section "(f)+(g)+(b) ./gradlew connectedDebugAndroidTest on $AVD ($SERIAL)"
     if [[ -x "$SRC/gradlew" ]]; then
         rm -rf "$SRC/app/build/outputs/androidTest-results"
-        if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connectedDebugAndroidTest.log" 2>&1; then
+        if connected_run "$LOGDIR/connectedDebugAndroidTest.log"; then
             pass f "./gradlew connectedDebugAndroidTest succeeds"
         else
             fail f "./gradlew connectedDebugAndroidTest succeeds (see $LOGDIR/connectedDebugAndroidTest.log)"
