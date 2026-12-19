@@ -13,7 +13,7 @@ interface BedtimeEffect {
     fun remove(context: Context)
 }
 
-/** The process-wide list of effects that [BedtimeService] applies and removes. Empty for now. */
+/** The process-wide list of effects that [BedtimeService] applies and removes; [BedtimeApp] registers the Quiet effect (#128) at process start. */
 object Effects {
     val registered: MutableList<BedtimeEffect> = CopyOnWriteArrayList()
 }
