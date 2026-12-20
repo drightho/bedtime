@@ -16,7 +16,7 @@
 #        Pinned to the emulator measurement (kept); the measurement is printed either way
 #        (the implementer records it in the story's (d) comment);
 #   e    the earlier accessibility/control box tests (AccessibilityPermissionTest (h), ControlBox*Test)
-#        ran and passed in the same connected run, and are unchanged against BASE_REF (if set).
+#        ran and passed in the same connected run, and are unchanged against BASE_REF (default: git merge-base main HEAD, else 311e19f; else SKIPPED).
 # (d), the root-cause comment on the story, has no automated test: this script only prints the
 # evidence commands' output for force-stop, plain kill and install -r (INFO lines).
 #
@@ -59,6 +59,10 @@ TEST_PKG="$APP_ID.test"
 RUNNER="$TEST_PKG/androidx.test.runner.AndroidJUnitRunner"
 GATED="$APP_ID.AccessibilityGatedTest"
 BASE_REF="${BASE_REF:-}"
+# Default base: where this branch left main (the story started at 311e19f); verify-all.sh does not set BASE_REF.
+if [[ -z "$BASE_REF" ]]; then
+    BASE_REF="$(git -C "$REPO" merge-base main HEAD 2>/dev/null || git -C "$REPO" rev-parse --verify -q '311e19f^{commit}' 2>/dev/null || true)"
+fi
 SERVICE="$APP_ID/.DimmingService"
 
 # The strings pinned by the story (word for word).
@@ -112,9 +116,9 @@ if [[ "$BUILD_OK" == 1 ]]; then
 fi
 
 # ================================================================= (e) unchanged tests
-section "(e) the earlier accessibility and control box tests are unchanged against ${BASE_REF:-(no BASE_REF)}"
+section "(e) the earlier accessibility and control box tests are unchanged against ${BASE_REF:-(no base)}"
 if [[ -z "$BASE_REF" ]]; then
-    info "skipped: no BASE_REF (set it to the commit #139 started from to check #139's scope)"
+    echo "  (e) SKIPPED the unchanged-test checks: no BASE_REF and neither 'git merge-base main HEAD' nor 311e19f resolves (NOT counted as a pass)"
 elif git -C "$REPO" rev-parse --verify -q "$BASE_REF^{commit}" >/dev/null; then
     for f in AccessibilityPermissionTest ControlBoxComposableTest ControlBoxFreshInstallTest; do
         check e "$f.kt unchanged" git -C "$REPO" diff --quiet "$BASE_REF" "$COMMIT" -- "app/src/androidTest/java/theawesomes/bedtime/$f.kt"
@@ -242,7 +246,13 @@ tap_level() {
 }
 
 # The dimming overlay is a Bedtime window (the card must be closed).
-overlay_present() { adbs dumpsys window windows | grep -E "$APP_ID" | grep -qv "$APP_ID.test"; }
+# MainActivity's own window (also while it is finishing) does not count.
+overlay_present() { adbs dumpsys window windows | grep -F "$APP_ID" | grep -vF "$APP_ID.test" | grep -vF "MainActivity" | grep -q .; }
+activity_window_present() { adbs dumpsys window windows | grep -F "$APP_ID/" | grep -F "MainActivity" | grep -q .; }
+# a11y_evidence <label>: the service's bound/crashed lines and the setting (info only, story (d)).
+a11y_evidence() {
+    info "evidence $1: enabled_accessibility_services=$(enabled_services); $("$ADB" shell dumpsys accessibility 2>/dev/null | tr -d '\r' | grep -iE 'crashed services|bound services' | head -4 | tr -s ' ' | tr '\n' ' ')"
+}
 
 if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
@@ -302,10 +312,13 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         printf '  (b1) SKIPPED the process could not be killed (run-as kill -9, am kill and adb root all left pid %s alive): NOT counted as a pass\n' "$pid_before"
     else
         info "process $pid_before ended by: $how; service listed: $(service_listed && echo yes || echo no); enabled_accessibility_services=$(enabled_services)"
-        info "evidence: $("$ADB" shell dumpsys accessibility 2>/dev/null | tr -d '\r' | grep -iE 'crashed|bound services' | head -4 | tr '\n' ' ')"
+        a11y_evidence "after the kill"
         launcher_open
         assert_screen b1 on "after $how, opening Bedtime shows \"on\" (not the explanation, not the note)"
-        press KEYCODE_BACK; sleep 1
+        press KEYCODE_BACK
+        end=$(( SECONDS + 10 ))
+        while activity_window_present && (( SECONDS < end )); do sleep 1; done
+        activity_window_present && info "MainActivity's window is still there 10 s after Back"
         if wait_until 10 overlay_present; then pass b1 "the dimming overlay window is present again once the card is closed"
         else fail b1 "the dimming overlay window is present again once the card is closed"; fi
     fi
@@ -315,7 +328,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     adbs am force-stop "$APP_ID"
     if wait_service_stably_gone; then pass b2 "the system has stably removed the service from enabled_accessibility_services"
     else fail b2 "the system removed the service from enabled_accessibility_services"; fi
-    info "after force-stop: enabled_accessibility_services=$(enabled_services)"
+    a11y_evidence "after force-stop"
     launcher_open
     assert_screen b2 note "after the force-stop, opening Bedtime shows the note and the explanation"
     assert_screen_stays b2 note "the note stays (the service does not start: no \"on\")"
@@ -333,12 +346,13 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     launcher_open
     wait_screen on 15 || info "not on before the install -r (screen: $(screen_state))"
     press KEYCODE_HOME; sleep 1
-    info "before install -r: enabled_accessibility_services=$(enabled_services)"
+    a11y_evidence "before install -r"
     if "$ADB" install -r "$APK" >"$LOGDIR/update.log" 2>&1; then pass c "adb install -r (update) succeeded"
     else fail c "adb install -r (update) succeeded (see $LOGDIR/update.log)"; fi
     sleep 10
     if service_listed; then measured=kept; else measured=dropped; fi
     info "MEASURED install -r: $measured; enabled_accessibility_services=$(enabled_services)"
+    a11y_evidence "after install -r"
     grant_notifications
     launcher_open; sleep 3
     info "after install -r the screen shows: $(screen_state)"
