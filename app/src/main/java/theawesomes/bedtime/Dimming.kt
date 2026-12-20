@@ -46,3 +46,16 @@ fun isAccessibilityServiceEnabled(enabledServices: String?, service: String): Bo
     }
     return enabledServices.split(':').any { it == short || it == full }
 }
+
+/** What the accessibility check decides (story #139). */
+enum class AccessibilityDecision { On, NeedAccessibility, NeedAccessibilityDropped }
+
+/** Enabled -> On; missing after it was once enabled -> the dropped note; never enabled -> first-time explanation. */
+fun accessibilityScreenState(serviceEnabled: Boolean, wasEverEnabled: Boolean): AccessibilityDecision = when {
+    serviceEnabled -> AccessibilityDecision.On
+    wasEverEnabled -> AccessibilityDecision.NeedAccessibilityDropped
+    else -> AccessibilityDecision.NeedAccessibility
+}
+
+/** The persisted flag: set when the service is seen enabled, never cleared when it is later missing. */
+fun accessibilityWasEnabled(previous: Boolean, serviceEnabled: Boolean): Boolean = previous || serviceEnabled
