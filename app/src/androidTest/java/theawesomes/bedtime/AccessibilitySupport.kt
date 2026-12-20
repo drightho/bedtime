@@ -1,0 +1,103 @@
+package theawesomes.bedtime
+
+import android.graphics.Rect
+import android.os.SystemClock
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Until
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import theawesomes.bedtime.Bedtime.PKG
+import theawesomes.bedtime.Bedtime.TIMEOUT
+import theawesomes.bedtime.Bedtime.device
+
+/**
+ * Story #139 helpers (agreed with the dev). Names pinned for the implementation:
+ *  - string resource `accessibility_dropped_note` with exactly [NOTE];
+ *  - test tag [NOTE_TAG] on the note's Text, a separate element above the explanation (the
+ *    existing `accessibility_permission_explanation` text and `open_accessibility_settings`
+ *    button are unchanged);
+ *  - `ScreenState.NeedAccessibilityDropped` (a nested data object);
+ *  - the prefs key [WAS_ENABLED_KEY] (boolean) in the "bedtime" prefs file.
+ */
+object A11y {
+    /** The note, word for word as the story's decision gives it. */
+    const val NOTE = "Android switched the Bedtime accessibility service off, which happens when the app is " +
+        "force-stopped (swiping it away on some phones, Force stop, battery cleaners). Enable it again."
+    const val NOTE_RES = "accessibility_dropped_note"
+    const val NOTE_TAG = "accessibilityDroppedNote"
+    const val WAS_ENABLED_KEY = "accessibility_was_enabled"
+
+    /** The unchanged #126 explanation and button, word for word (pins "unchanged"). */
+    const val EXPLANATION = "Bedtime dims your screen with an overlay that stays on top of other apps. To draw that " +
+        "overlay, the Bedtime accessibility service must be enabled in the system Accessibility settings. " +
+        "Bedtime does not start until you enable it."
+    const val OPEN_SETTINGS = "Open accessibility settings"
+
+    /** `ScreenState.NeedAccessibilityDropped`, by reflection so the tests compile before it exists. */
+    fun droppedState(): ScreenState {
+        val cls = try {
+            Class.forName("theawesomes.bedtime.ScreenState\$NeedAccessibilityDropped")
+        } catch (e: ClassNotFoundException) {
+            fail("ScreenState.NeedAccessibilityDropped is missing")
+            throw e
+        }
+        return cls.getField("INSTANCE").get(null) as ScreenState
+    }
+
+    // ------------------------------------------------------------------ the setting
+
+    /** Waits until the service has been absent from enabled_accessibility_services for [stableMs] in a row. */
+    fun waitServiceStablyGone(stableMs: Long = 3_000, timeoutMs: Long = 30_000) {
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        var goneSince = -1L
+        while (SystemClock.uptimeMillis() < end) {
+            if (Dimming.serviceEnabled()) {
+                goneSince = -1
+            } else {
+                val now = SystemClock.uptimeMillis()
+                if (goneSince < 0) goneSince = now
+                if (now - goneSince >= stableMs) return
+            }
+            Thread.sleep(250)
+        }
+        fail("the accessibility service is not stably removed from enabled_accessibility_services: " + Dimming.enabledServicesRaw())
+    }
+
+    /**
+     * Writes bedtime.xml with the flag set, BEFORE anything in this process opens the "bedtime"
+     * prefs (a fresh `am instrument` process): the app was once seen with the service enabled.
+     */
+    fun seedWasEnabled() {
+        val dir = Stored.file.parentFile!!
+        dir.mkdirs()
+        java.io.File(dir, "${Stored.FILE}.xml.bak").delete()
+        Stored.file.writeText(
+            "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" +
+                "    <boolean name=\"$WAS_ENABLED_KEY\" value=\"true\" />\n</map>\n",
+        )
+    }
+
+    // ------------------------------------------------------------------ the screen
+
+    fun onScreen(text: String) = device.hasObject(By.pkg(PKG).text(text))
+
+    fun bounds(text: String): Rect {
+        val o = device.wait(Until.findObject(By.pkg(PKG).text(text)), TIMEOUT)
+        assertNotNull("\"${text.take(40)}...\" is not on screen", o)
+        return o!!.visibleBounds
+    }
+
+    /** The note, the explanation and the button are on screen, in this order from the top. */
+    fun assertNoteAboveExplanationAboveButton() {
+        val note = bounds(NOTE)
+        val expl = bounds(EXPLANATION)
+        val button = bounds(OPEN_SETTINGS)
+        assertTrue("the note ($note) is not above the explanation ($expl)", note.bottom <= expl.top)
+        assertTrue("the explanation ($expl) is not above the button ($button)", expl.bottom <= button.top)
+    }
+
+    /** The note stays absent for [periodMs] (it must never flash up either). */
+    fun assertNoNoteFor(periodMs: Long = 1_500) =
+        Bedtime.assertStays("the note is not shown", periodMs) { !onScreen(NOTE) }
+}

@@ -4,6 +4,7 @@
     <string name="stop">Stop</string>
     <string name="continue_label">Continue</string>
     <string name="accessibility_permission_explanation">Bedtime dims your screen with an overlay that stays on top of other apps. To draw that overlay, the Bedtime accessibility service must be enabled in the system Accessibility settings. Bedtime does not start until you enable it.</string>
+    <string name="accessibility_dropped_note">Android switched the Bedtime accessibility service off, which happens when the app is force-stopped (swiping it away on some phones, Force stop, battery cleaners). Enable it again.</string>
     <string name="open_accessibility_settings">Open accessibility settings</string>
     <string name="notification_permission_explanation">Bedtime shows a notification while it runs, so you can always see that it is active and turn it off from there. On the next screen, Android asks whether Bedtime may show notifications.</string>
     <string name="notification_refused_warning">Notifications are turned off for Bedtime, so its notification will not be shown. To turn Bedtime off, use the button above.</string>

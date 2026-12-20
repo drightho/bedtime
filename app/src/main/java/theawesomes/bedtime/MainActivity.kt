@@ -75,6 +75,8 @@ sealed interface ScreenState {
     data object Checking : ScreenState
     data object ExplainNotifications : ScreenState
     data object NeedAccessibility : ScreenState
+    /** The service was enabled once and Android has since switched it off (story #139). */
+    data object NeedAccessibilityDropped : ScreenState
     data class On(val notificationsOff: Boolean) : ScreenState
 }
 
@@ -171,16 +173,25 @@ class MainActivity : ComponentActivity() {
         val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
+        val serviceEnabled = isAccessibilityServiceEnabled(
+            Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            DIMMING_SERVICE_COMPONENT,
+        )
+        // Remembered once seen enabled, never cleared: tells "switched off later" from "never enabled".
+        val wasEnabled = prefs.getBoolean(KEY_WAS_ENABLED, false)
+        if (accessibilityWasEnabled(wasEnabled, serviceEnabled) != wasEnabled) {
+            prefs.edit { putBoolean(KEY_WAS_ENABLED, true) }
+        }
         state = when {
             shouldAskNotificationPermission(Build.VERSION.SDK_INT, granted, prefs.getBoolean(KEY_ASKED, false)) ->
                 ScreenState.ExplainNotifications
-            !isAccessibilityServiceEnabled(
-                Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
-                DIMMING_SERVICE_COMPONENT,
-            ) -> ScreenState.NeedAccessibility
-            else -> {
-                ContextCompat.startForegroundService(this, BedtimeService.startIntent(this))
-                ScreenState.On(notificationsOff = !NotificationManagerCompat.from(this).areNotificationsEnabled())
+            else -> when (accessibilityScreenState(serviceEnabled, wasEnabled)) {
+                AccessibilityDecision.NeedAccessibility -> ScreenState.NeedAccessibility
+                AccessibilityDecision.NeedAccessibilityDropped -> ScreenState.NeedAccessibilityDropped
+                AccessibilityDecision.On -> {
+                    ContextCompat.startForegroundService(this, BedtimeService.startIntent(this))
+                    ScreenState.On(notificationsOff = !NotificationManagerCompat.from(this).areNotificationsEnabled())
+                }
             }
         }
     }
@@ -194,6 +205,7 @@ class MainActivity : ComponentActivity() {
         /** Set on the notification's open intent: a notification tap goes straight to the card, with no splash. */
         const val EXTRA_FROM_NOTIFICATION = "theawesomes.bedtime.extra.FROM_NOTIFICATION"
         private const val KEY_ASKED = "notification_permission_asked"
+        private const val KEY_WAS_ENABLED = "accessibility_was_enabled"
         private const val SPLASH_MS = 1_000L
         /** Upper bound on waiting for the open animation, should onEnterAnimationComplete not come. */
         private const val SPLASH_MAX_ENTER_WAIT_MS = 700L
@@ -240,6 +252,16 @@ fun MainScreen(
                             Button(onClick = onContinue) { ButtonText(stringResource(R.string.continue_label)) }
                         }
                         ScreenState.NeedAccessibility -> {
+                            Message(stringResource(R.string.accessibility_permission_explanation))
+                            Button(onClick = onOpenAccessibilitySettings) { ButtonText(stringResource(R.string.open_accessibility_settings)) }
+                        }
+                        ScreenState.NeedAccessibilityDropped -> {
+                            Text(
+                                stringResource(R.string.accessibility_dropped_note),
+                                Modifier.testTag(TAG_ACCESSIBILITY_DROPPED_NOTE),
+                                textAlign = TextAlign.Center,
+                                fontSize = 18.sp,
+                            )
                             Message(stringResource(R.string.accessibility_permission_explanation))
                             Button(onClick = onOpenAccessibilitySettings) { ButtonText(stringResource(R.string.open_accessibility_settings)) }
                         }
@@ -343,6 +365,7 @@ const val TAG_DIMMING_LABEL = "dimmingLabel"
 const val TAG_QUIET_LABEL = "quietLabel"
 const val TAG_SPLASH = "splash"
 const val TAG_QUIET_NOTE = "quietNote"
+const val TAG_ACCESSIBILITY_DROPPED_NOTE = "accessibilityDroppedNote"
 
 @Preview(showBackground = true)
 @Composable
