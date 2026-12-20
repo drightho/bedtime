@@ -184,7 +184,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     # ------------------------------------------------------------- connected tests
     section "(a)(b)(c)(d) ./gradlew connectedDebugAndroidTest"
     rm -rf "$SRC/app/build/outputs/androidTest-results"
-    if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
+    if connected_run "$LOGDIR/connected.log"; then
         info "connectedDebugAndroidTest succeeded"
     else
         info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"

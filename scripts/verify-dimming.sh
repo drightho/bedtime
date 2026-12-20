@@ -170,7 +170,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     # ------------------------------------------------------------- plain run
     section "(a)-(h)(d9)(pins) ./gradlew connectedDebugAndroidTest"
     rm -rf "$SRC/app/build/outputs/androidTest-results"
-    if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
+    if connected_run "$LOGDIR/connected.log"; then
         info "connectedDebugAndroidTest succeeded"
     else
         info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"
@@ -187,6 +187,7 @@ fi
 # ================================================================= scope regression
 section "scope regression: verify-controlbox.sh (runs verify-service.sh and verify-skeleton.sh) and verify-levels.sh"
 for child in verify-controlbox.sh verify-levels.sh; do
+    [[ "$NO_CHILDREN" == 1 ]] && { info "$child skipped (VERIFY_NO_CHILDREN=1)"; continue; }
     log="$LOGDIR/$child.log"
     if [[ -f "$SRC/scripts/$child" ]]; then
         # The children run from SRC. BASE_REF is deliberately blanked: each child's own (scope)

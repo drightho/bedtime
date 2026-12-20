@@ -183,7 +183,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     section "(a)-(g) ./gradlew connectedDebugAndroidTest"
     if [[ "$E2E_ONLY" == 1 ]]; then info "skipped (QUIET_ONLY_E2E=1)"; else
     rm -rf "$SRC/app/build/outputs/androidTest-results"
-    if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
+    if connected_run "$LOGDIR/connected.log"; then
         info "connectedDebugAndroidTest succeeded"
     else
         info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"
@@ -287,7 +287,7 @@ fi
 section "scope regression: verify-dimming.sh, verify-levels.sh, verify-controlbox.sh (each runs the earlier scripts)"
 for child in verify-controlbox.sh verify-levels.sh verify-dimming.sh; do
     [[ "$E2E_ONLY" == 1 ]] && { info "$child skipped (QUIET_ONLY_E2E=1)"; continue; }
-    [[ "$SKIP_SCOPE" == 1 ]] && { info "$child skipped (QUIET_SKIP_SCOPE=1)"; continue; }
+    [[ "$SKIP_SCOPE" == 1 || "$NO_CHILDREN" == 1 ]] && { info "$child skipped (QUIET_SKIP_SCOPE=1 or VERIFY_NO_CHILDREN=1)"; continue; }
     log="$LOGDIR/$child.log"
     if [[ -f "$SRC/scripts/$child" ]]; then
         # BASE_REF is blanked: each child's own scope checks hardcode its own story's exceptions.

@@ -203,7 +203,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     # ------------------------------------------------------------- plain run
     section "(a)(d)(e) ./gradlew connectedDebugAndroidTest"
     rm -rf "$SRC/app/build/outputs/androidTest-results"
-    if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
+    if connected_run "$LOGDIR/connected.log"; then
         info "connectedDebugAndroidTest succeeded"
     else
         info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"
@@ -295,7 +295,9 @@ fi
 # ================================================================= (e) regression
 section "(e) regression: scripts/verify-controlbox.sh (runs verify-service.sh and verify-skeleton.sh)"
 log="$LOGDIR/verify-controlbox.log"
-if [[ -f "$SRC/scripts/verify-controlbox.sh" ]]; then
+if [[ "$NO_CHILDREN" == 1 ]]; then
+    info "verify-controlbox.sh skipped (VERIFY_NO_CHILDREN=1)"
+elif [[ -f "$SRC/scripts/verify-controlbox.sh" ]]; then
     # The child runs from SRC, which in clean-clone mode is a clone with no local $BASE_REF
     # branch: pass the base as a commit id, which resolves there too (empty: skipped there too).
     base_sha=""

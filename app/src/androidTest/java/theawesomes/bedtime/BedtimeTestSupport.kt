@@ -40,6 +40,7 @@ object Bedtime {
     const val SYSTEMUI = "com.android.systemui"
     const val SETTINGS = "com.android.settings"
     const val TIMEOUT = 10_000L
+    private const val STOP_ATTEMPTS = 3
 
     val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     val context: Context get() = instrumentation.targetContext
@@ -154,20 +155,39 @@ object Bedtime {
         return title!!
     }
 
-    /** The notification's "Stop" action in the shade; expands the notification first if needed. */
+    /**
+     * The notification's "Stop" action in the shade; expands the notification first if needed.
+     * On API 37 the notification starts collapsed with no expand button, so a swipe expands it, and
+     * that gesture occasionally misses (a flake seen in BedtimeServiceTest and QuietEffectTest). A
+     * miss is retried: the notification is looked up again, and from the second miss on the shade is
+     * closed and reopened first. Gives up after three attempts with the original assertion message.
+     */
     fun findStopActionInShade(title: UiObject2): UiObject2 {
         val stopSel = By.pkg(SYSTEMUI).text(ci(stopText))
-        device.findObject(stopSel)?.let { return it }
-        val expand = device.findObject(By.pkg(SYSTEMUI).res(SYSTEMUI, "expand_button"))
-        if (expand != null) {
-            expand.click()
-        } else {
-            val b = title.visibleBounds
-            device.swipe(b.centerX(), b.centerY(), b.centerX(), b.centerY() + 400, 20)
+        var current = title
+        repeat(STOP_ATTEMPTS) { attempt ->
+            device.findObject(stopSel)?.let { return it }
+            val expand = device.findObject(By.pkg(SYSTEMUI).res(SYSTEMUI, "expand_button"))
+            if (expand != null) {
+                expand.click()
+            } else {
+                val b = runCatching { current.visibleBounds }.getOrNull()
+                    ?: device.findObject(By.pkg(SYSTEMUI).text(ci(onText)))?.visibleBounds
+                if (b != null) device.swipe(b.centerX(), b.centerY(), b.centerX(), b.centerY() + 400, 20)
+            }
+            device.wait(Until.findObject(stopSel), if (attempt == STOP_ATTEMPTS - 1) TIMEOUT else 5_000L)
+                ?.let { return it }
+            if (attempt < STOP_ATTEMPTS - 1) {
+                if (attempt >= 1) {
+                    closeShade()
+                    current = openShadeAndFindNotification()
+                } else {
+                    current = device.findObject(By.pkg(SYSTEMUI).text(ci(onText))) ?: current
+                }
+            }
         }
-        val stop = device.wait(Until.findObject(stopSel), TIMEOUT)
-        assertNotNull("Stop action not found in the expanded notification", stop)
-        return stop!!
+        fail("Stop action not found in the expanded notification")
+        throw AssertionError("unreachable")
     }
 
     fun closeShade() {
