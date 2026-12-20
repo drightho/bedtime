@@ -93,7 +93,9 @@ gradle() { (cd "$SRC" && ./gradlew "$@"); }
 #                            of the one full run that verify-all.sh did in this same $SRC (marked by
 #                            $SRC/.verify-shared-connected-ok, results saved in $SRC/.verify-shared-androidTest-results
 #                            and restored to app/build/outputs/androidTest-results). The scripts parse the same XML.
-# Unset (the default), every script behaves exactly as before.
+#   VERIFY_ALL_TESTS=1       a standalone script run executes the whole instrumented suite instead of
+#                            only the classes it checks (verify-all.sh does the full run itself).
+# Unset (the default), a script runs only its own story's instrumented classes.
 NO_CHILDREN="${VERIFY_NO_CHILDREN:-0}"
 SHARED_OK="$SRC/.verify-shared-connected-ok"
 SHARED_RES="$SRC/.verify-shared-androidTest-results"   # copy of the full run's result XML
@@ -110,7 +112,26 @@ connected_run() {
         fi
         echo "VERIFY_REUSE_CONNECTED=1 but no successful shared connected run in $SRC" >"$1"; return 1
     fi
-    gradle connectedDebugAndroidTest --warning-mode all >"$1" 2>&1
+    local classes; classes="$(connected_classes)"
+    if [[ -n "$classes" && "${VERIFY_ALL_TESTS:-0}" != 1 ]]; then
+        echo "running only this story's instrumented classes: $classes" >"$1"
+        gradle connectedDebugAndroidTest --warning-mode all \
+            "-Pandroid.testInstrumentationRunnerArguments.class=$classes" >>"$1" 2>&1
+    else
+        gradle connectedDebugAndroidTest --warning-mode all >"$1" 2>&1
+    fi
+}
+# connected_classes: comma-separated fully qualified classes the calling script checks, taken from
+# its CONNECTED map ("Class#method" values) plus its EXTRA_CONNECTED_CLASSES array. Empty when the
+# script declares none (then the whole suite runs). A standalone script run executes only these;
+# VERIFY_ALL_TESTS=1 forces the full suite.
+connected_classes() {
+    {
+        if declare -p CONNECTED >/dev/null 2>&1; then
+            local v; for v in "${CONNECTED[@]}"; do printf '%s\n' $v; done
+        fi
+        local e; for e in ${EXTRA_CONNECTED_CLASSES[@]+"${EXTRA_CONNECTED_CLASSES[@]}"}; do printf '%s\n' "$e"; done
+    } | sed 's/#.*//' | grep -v '^$' | sed "s/^\([A-Z]\)/$APP_ID.\1/" | sort -u | paste -sd, -
 }
 tracked() { git -C "$SRC" ls-files --error-unmatch -- "$1"; }
 

@@ -347,6 +347,7 @@ if [[ "$DEVICE_OK" == 1 ]]; then
         info "uiautomator: \"Bedtime\" not found on screen (informational)"
     fi
 
+    EXTRA_CONNECTED_CLASSES=(PackageNameInstrumentedTest MainScreenTest)
     section "(f)+(g)+(b) ./gradlew connectedDebugAndroidTest on $AVD ($SERIAL)"
     if [[ -x "$SRC/gradlew" ]]; then
         rm -rf "$SRC/app/build/outputs/androidTest-results"
