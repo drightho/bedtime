@@ -58,8 +58,10 @@ class AccessibilityNoteComposableTest {
         assertEquals("exactly one note element (tag ${A11y.NOTE_TAG})", 1, notes.size)
         assertEquals(A11y.NOTE, textOf(notes[0]))
 
-        val explNode = rule.onNodeWithText(A11y.EXPLANATION).fetchSemanticsNode()
-        val buttonNode = rule.onNodeWithText(A11y.OPEN_SETTINGS).fetchSemanticsNode()
+        // Unmerged tree: the card is a clickable Card(onClick), which merges the semantics of its plain
+        // Text children (note + explanation) into one node in the merged tree.
+        val explNode = rule.onNodeWithText(A11y.EXPLANATION, useUnmergedTree = true).fetchSemanticsNode()
+        val buttonNode = rule.onNodeWithText(A11y.OPEN_SETTINGS, useUnmergedTree = true).fetchSemanticsNode()
         assertFalse("the note is its own element, not part of the explanation text", textOf(explNode)!!.contains("switched"))
         val note = notes[0].boundsInRoot
         val expl = explNode.boundsInRoot
