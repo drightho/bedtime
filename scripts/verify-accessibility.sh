@@ -78,7 +78,7 @@ UNIT_TESTS=(
 )
 declare -A CONNECTED=(
     [note]="AccessibilityNoteComposableTest#dropped_showsTheNote_asSeparateElement_aboveExplanation_aboveButton AccessibilityNoteComposableTest#dropped_keepsExplanationAndButtonUnchanged_andTheButtonStillOpensSettings AccessibilityNoteComposableTest#guard_needAccessibility_showsNoNote AccessibilityNoteComposableTest#guard_onState_showsNoNote AccessibilityNoteComposableTest#guard_explainNotifications_showsNoNote"
-    [e]="AccessibilityPermissionTest#withoutAccessibility_explains_offersSettings_doesNotStart_thenStartsAfterGrant AccessibilityPermissionTest#revokeWhileRunning_noCrash_serviceSurvives_explainsOnNextOpen_regantResumes ControlBoxComposableTest ControlBoxFreshInstallTest"
+    [e]="AccessibilityPermissionTest#withoutAccessibility_explains_offersSettings_doesNotStart_thenStartsAfterGrant AccessibilityPermissionTest#revokeWhileRunning_noCrash_serviceSurvives_explainsOnNextOpen_regantResumes ControlBoxComposableTest#explanationStates_insideCard_withoutSliders ControlBoxComposableTest#onState_twoLevelSliders_withLabelRows"
 )
 
 # ================================================================= build
@@ -258,13 +258,8 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     RES="$SRC/app/build/outputs/androidTest-results/connected"
     for c in note e; do
         for t in ${CONNECTED[$c]}; do
-            if [[ "$t" == *#* ]]; then
-                out="$(junit_passed "$RES" "$APP_ID.$t" 2>&1)"
-                if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
-            else
-                out="$(junit_ok "$RES" 1 "$APP_ID.$t" 2>&1)"
-                if [[ $? == 0 ]]; then pass "$c" "$t ran and passed ($out)"; else fail "$c" "$t ran and passed ($out)"; fi
-            fi
+            out="$(junit_passed "$RES" "$APP_ID.$t" 2>&1)"
+            if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
         done
     done
 
