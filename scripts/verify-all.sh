@@ -9,7 +9,8 @@
 #   3. each script runs once, in this order, from the clone with --no-clean-clone and
 #        VERIFY_NO_CHILDREN=1      (it does not run the other scripts again)
 #        VERIFY_REUSE_CONNECTED=1  (it reads the results of step 2 instead of running gradle again)
-#      verify-skeleton, verify-service, verify-controlbox, verify-levels, verify-dimming, verify-quiet.
+#      verify-skeleton, verify-service, verify-controlbox, verify-levels, verify-dimming, verify-quiet,
+#      verify-accessibility.
 #      Their own adb steps (fresh installs, pm clear, black-box end to end, unit tests, manifest
 #      checks) still run. Their per-criterion lines are repeated below.
 #
@@ -37,7 +38,7 @@ done
 ARGS=(--no-clean-clone)
 [[ "$KEEP_WORK" == 1 ]] && ARGS+=(--keep-work)
 
-ALL=(skeleton service controlbox levels dimming quiet)
+ALL=(skeleton service controlbox levels dimming quiet accessibility)
 [[ ${#WANT[@]} -eq 0 ]] && WANT=("${ALL[@]}")
 for w in "${WANT[@]}"; do
     [[ " ${ALL[*]} " == *" $w "* ]] || { echo "unknown script: $w (known: ${ALL[*]})" >&2; exit 2; }
