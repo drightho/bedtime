@@ -75,10 +75,11 @@ fi
 
 # ================================================================= one full connected run
 section "./gradlew connectedDebugAndroidTest (once, shared by every script)"
-rm -f "$SRC/.verify-shared-connected-ok"
+rm -rf "$SRC/.verify-shared-connected-ok" "$SRC/.verify-shared-androidTest-results"
 if [[ "$RAN_DEVICE" == 1 && "${CRIT_FAILS[build]}" == 0 ]]; then
     if gradle connectedDebugAndroidTest --warning-mode all >"$LOGDIR/connected.log" 2>&1; then
-        : >"$SRC/.verify-shared-connected-ok"
+        cp -r "$SRC/app/build/outputs/androidTest-results" "$SRC/.verify-shared-androidTest-results" \
+            && : >"$SRC/.verify-shared-connected-ok"
         pass connected "connectedDebugAndroidTest succeeded"
     else
         fail connected "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"

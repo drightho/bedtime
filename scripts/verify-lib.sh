@@ -91,14 +91,23 @@ gradle() { (cd "$SRC" && ./gradlew "$@"); }
 #                            reported as skipped instead of failing with "no checks ran".
 #   VERIFY_REUSE_CONNECTED=1 do not run ./gradlew connectedDebugAndroidTest again: reuse the results
 #                            of the one full run that verify-all.sh did in this same $SRC (marked by
-#                            $SRC/.verify-shared-connected-ok). The scripts parse the same result XML.
+#                            $SRC/.verify-shared-connected-ok, results saved in $SRC/.verify-shared-androidTest-results
+#                            and restored to app/build/outputs/androidTest-results). The scripts parse the same XML.
 # Unset (the default), every script behaves exactly as before.
 NO_CHILDREN="${VERIFY_NO_CHILDREN:-0}"
 SHARED_OK="$SRC/.verify-shared-connected-ok"
+SHARED_RES="$SRC/.verify-shared-androidTest-results"   # copy of the full run's result XML
 # connected_run <logfile>: ./gradlew connectedDebugAndroidTest, or its shared results (see above).
 connected_run() {
     if [[ "${VERIFY_REUSE_CONNECTED:-0}" == 1 ]]; then
-        if [[ -f "$SHARED_OK" ]]; then echo "reused the shared full connected run in $SRC" >"$1"; return 0; fi
+        # Every script deletes app/build/outputs/androidTest-results just before its own gradle run,
+        # so restore the saved copy of the shared run's results instead of relying on that directory.
+        if [[ -f "$SHARED_OK" && -d "$SHARED_RES" ]]; then
+            rm -rf "$SRC/app/build/outputs/androidTest-results"
+            mkdir -p "$SRC/app/build/outputs"
+            cp -r "$SHARED_RES" "$SRC/app/build/outputs/androidTest-results"
+            echo "reused the shared full connected run in $SRC" >"$1"; return 0
+        fi
         echo "VERIFY_REUSE_CONNECTED=1 but no successful shared connected run in $SRC" >"$1"; return 1
     fi
     gradle connectedDebugAndroidTest --warning-mode all >"$1" 2>&1
