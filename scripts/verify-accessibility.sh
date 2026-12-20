@@ -13,9 +13,8 @@
 #        above the button, the service does not start (AccessibilityGatedTest);
 #   b3   `pm clear` and a fresh install (uninstall + install) show the explanation without the note;
 #   c    `adb install -r`: the measured outcome is pinned in INSTALL_R_OUTCOME below (kept|dropped).
-#        It starts EMPTY: the implementer measures it first, records it in the story's (d) comment
-#        and sets it here. While empty the check FAILS ("not pinned"). The measurement is printed
-#        either way;
+#        Pinned to the emulator measurement (kept); the measurement is printed either way
+#        (the implementer records it in the story's (d) comment);
 #   e    the earlier accessibility/control box tests (AccessibilityPermissionTest (h), ControlBox*Test)
 #        ran and passed in the same connected run, and are unchanged against BASE_REF (if set).
 # (d), the root-cause comment on the story, has no automated test: this script only prints the
@@ -45,8 +44,8 @@ done
 
 # The measured outcome of `adb install -r` over the installed app: "kept" (the service stays in
 # enabled_accessibility_services, the control box shows "on") or "dropped" (the control box shows
-# the note). EMPTY until the implementer has measured it (story #139, (c)).
-INSTALL_R_OUTCOME=""
+# the note). Measured on the emulator (story #139, (c)): kept.
+INSTALL_R_OUTCOME="kept"
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d -t verify-accessibility.XXXXXX)"
@@ -282,22 +281,25 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     assert_screen_stays a on "and keeps showing \"on\" (neither the explanation nor the note appears)"
 
     # ------------------------------------------------------------- (b1) plain kill
-    section "(b1) plain kill (am kill after Home): \"on\" again, overlay back"
+    section "(b1) plain kill (run-as kill -9 after Home): \"on\" again, overlay back"
     press KEYCODE_BACK; sleep 1          # close the card: the overlay shows
     if wait_until 10 overlay_present; then info "the overlay window is present before the kill"; else info "no overlay window before the kill"; fi
     press KEYCODE_HOME; sleep 2
     pid_before="$(adbs pidof "$APP_ID")"
-    adbs am kill "$APP_ID" >/dev/null; sleep 3
-    how="am kill"
-    if [[ -n "$(adbs pidof "$APP_ID")" && "$(adbs pidof "$APP_ID")" == "$pid_before" ]]; then
-        how=""
-        if "$ADB" root >/dev/null 2>&1; then
-            sleep 2; "$ADB" shell kill -9 "$pid_before" >/dev/null 2>&1; sleep 3; how="kill -9 (adb root)"
-            [[ -z "$(adbs pidof "$APP_ID")" ]] || how=""
+    # Kill methods, in order: run-as kill -9 (debuggable build, no root), am kill, kill -9 with adb root.
+    # A method counts only if the pid really changed (the old process is gone).
+    how=""
+    killed() { local p; p="$(adbs pidof "$APP_ID")"; [[ -z "$p" || "$p" != "$pid_before" ]]; }
+    if [[ -n "$pid_before" ]]; then
+        adbs run-as "$APP_ID" kill -9 "$pid_before" >/dev/null 2>&1; sleep 3
+        if killed; then how="run-as kill -9"; fi
+        if [[ -z "$how" ]]; then adbs am kill "$APP_ID" >/dev/null; sleep 3; killed && how="am kill"; fi
+        if [[ -z "$how" ]] && "$ADB" root >/dev/null 2>&1; then
+            sleep 2; "$ADB" shell kill -9 "$pid_before" >/dev/null 2>&1; sleep 3; killed && how="kill -9 (adb root)"
         fi
     fi
     if [[ -z "$how" ]]; then
-        printf '  (b1) SKIPPED the process could not be killed (am kill left pid %s alive, no adb root): NOT counted as a pass\n' "$pid_before"
+        printf '  (b1) SKIPPED the process could not be killed (run-as kill -9, am kill and adb root all left pid %s alive): NOT counted as a pass\n' "$pid_before"
     else
         info "process $pid_before ended by: $how; service listed: $(service_listed && echo yes || echo no); enabled_accessibility_services=$(enabled_services)"
         info "evidence: $("$ADB" shell dumpsys accessibility 2>/dev/null | tr -d '\r' | grep -iE 'crashed|bound services' | head -4 | tr '\n' ' ')"
