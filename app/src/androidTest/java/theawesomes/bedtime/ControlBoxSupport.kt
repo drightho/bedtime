@@ -241,22 +241,20 @@ object ControlBox {
 
     // ------------------------------------------------------------------ the full-screen test app
 
-    private fun testAppIntent(edit: Boolean = false, showBars: Boolean = false) = Intent()
+    private fun testAppIntent(edit: Boolean = false) = Intent()
         .setComponent(ComponentName(TEST_PKG, TEST_ACTIVITY))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         .apply { if (edit) putExtra(FullScreenTestActivity.EXTRA_EDIT, true) }
-        .apply { if (showBars) putExtra(FullScreenTestActivity.EXTRA_BARS, true) }
 
     /**
      * Starts a fresh instance of the full-screen test app (counters at 0) and waits until it is
      * in front. Story #126 (d): [edit] additionally shows a text field to tap and type into.
-     * Story #140 (b): [showBars] keeps the system bars shown (the default hides them).
      */
-    fun startFullScreenApp(edit: Boolean = false, showBars: Boolean = false) {
+    fun startFullScreenApp(edit: Boolean = false) {
         // Otherwise SystemUI shows its one-time "Viewing full screen" hint with a scrim over the app.
         Bedtime.shell("settings put secure immersive_mode_confirmations confirmed")
         fullScreenAppStarted = true
-        context.startActivity(testAppIntent(edit, showBars))
+        context.startActivity(testAppIntent(edit))
         assertNotNull(
             "the full-screen test app did not come to the front",
             device.wait(Until.findObject(By.pkg(TEST_PKG).text("touches=0 stops=0")), TIMEOUT),

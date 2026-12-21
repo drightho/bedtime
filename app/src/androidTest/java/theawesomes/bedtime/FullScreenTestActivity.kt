@@ -83,9 +83,7 @@ class FullScreenTestActivity : Activity() {
         }
         window.setDecorFitsSystemWindows(false)
         val insetsController = window.insetsController
-        // Story #140 (b): with the extra "bars" = true the bars stay shown (the "bars shown
-        // again" scene); the layout is still edge-to-edge, so the app paints under them.
-        if (insetsController != null && !intent.getBooleanExtra(EXTRA_BARS, false)) {
+        if (insetsController != null) {
             insetsController.hide(WindowInsets.Type.systemBars())
             insetsController.systemBarsBehavior =
                 WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -127,7 +125,6 @@ class FullScreenTestActivity : Activity() {
         const val TAG = "BedtimeFullScreen"
         const val EXTRA_FINISH = "finish"
         const val EXTRA_EDIT = "edit"
-        const val EXTRA_BARS = "bars"
         const val COLOR = 0xFFFF00FF.toInt() // magenta
     }
 }

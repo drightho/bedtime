@@ -241,9 +241,7 @@ class DimmingPixelsTest {
 
     /**
      * Story #140 (b): with Bedtime running, a full-screen app that hides the bars is dimmed over
-     * its whole screen; then the same app is shown with the bars visible, and their strips dim
-     * too. The baseline of the bars-shown scene is taken with the overlay removed (level 10)
-     * before the level goes back to 3.
+     * its whole screen; then the bars are shown again (the launcher), and their strips dim too.
      */
     private fun assertBarsShownAgainDimmed(portrait: Boolean) {
         Dimming.setServiceEnabled(true)
@@ -263,10 +261,13 @@ class DimmingPixelsTest {
             "bars hidden: only ${"%.2f".format(hidden)} of the whole screen matches baseline x (1 - 0.7) (+/-8)",
             hidden >= Dimming.FRACTION,
         )
-        // Show the bars again: a fresh instance of the test app that leaves the bars visible.
+        // Show the bars again: leave the full-screen app for the launcher (a scene whose bars show
+        // real content; the test app's own bars are black, where dimmed equals undimmed). The
+        // baseline of this scene is taken with the overlay removed (level 10).
         Levels.setDimming(10)
-        ControlBox.startFullScreenApp(showBars = true)
-        val shownBaseline = ControlBox.screenshot() // overlay removed at level 10
+        ControlBox.finishFullScreenApp()
+        Dimming.home()
+        val shownBaseline = ControlBox.screenshot()
         Levels.setDimming(3)
         Thread.sleep(ControlBox.SETTLE_MS)
         val shownWhole = Rect(0, 0, shownBaseline.width, shownBaseline.height)
