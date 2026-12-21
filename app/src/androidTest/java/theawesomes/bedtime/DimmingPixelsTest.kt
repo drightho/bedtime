@@ -1,5 +1,6 @@
 package theawesomes.bedtime
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,10 +25,11 @@ import theawesomes.bedtime.Bedtime.isServiceForeground
  *
  *  - (a) level 10 draws no overlay: pixels unchanged and no overlay window in dumpsys;
  *  - (b) all ten levels dim to the expected pixels, monotonically darker as the level drops;
- *  - (c) the overlay covers the launcher and the full-screen test app in both orientations and
- *    leaves the status/navigation bar strips undimmed. Immersive case (assumption, dev's
- *    suggestion): the overlay excludes the *current* window insets, so a full-screen app with the
- *    bars hidden is dimmed over its whole screen;
+ *  - (c) the overlay covers the launcher and the full-screen test app in both orientations.
+ *    Story #140 reverses #126's "bars not dimmed": the status bar strip and, if the device has
+ *    one, the navigation strip dim like the app area, measured against the baseline taken before
+ *    Bedtime started; a full-screen app with the bars hidden is dimmed over its whole screen
+ *    (cutout included), and its bars dim again when shown;
  *  - D9 (comment #165): at level 1 the card is dimmed but light content stays distinguishable
  *    from black (the tester's floor: [Dimming.D9_FLOOR] per channel).
  *
@@ -112,67 +114,90 @@ class DimmingPixelsTest {
         }
     }
 
-    // ------------------------------------------------------------------ (c)
+    // ------------------------------------------------------------------ (a) bars dimmed (story #140)
 
     @Test
-    fun coverage_launcher_portrait_appAreaDimmed_barsNotDimmed() {
+    fun coverage_launcher_portrait_appAreaAndBarsDimmed() {
         assertLauncherCoverage(portrait = true)
     }
 
     @Test
-    fun coverage_launcher_landscape_appAreaDimmed_barsNotDimmed() {
+    fun coverage_launcher_landscape_appAreaAndBarsDimmed() {
         Dimming.rotateTo(1)
         assertLauncherCoverage(portrait = false)
     }
 
+    /** The navigation mode the device runs in, for the log: 3-button, 2-button or gesture. */
+    private fun navigationMode(): String {
+        val id = Bedtime.context.resources.getIdentifier("config_navBarInteractionMode", "integer", "android")
+        return when (if (id != 0) Bedtime.context.resources.getInteger(id) else -1) {
+            0 -> "3-button"
+            1 -> "2-button"
+            2 -> "gesture"
+            else -> "unknown"
+        }
+    }
+
+    /**
+     * Story #140 (a): at least [Dimming.FRACTION] of [strip]'s sampled pixels equal the BASELINE
+     * (taken before Bedtime started) dimmed to [level], +/-8 per channel, within the settle time.
+     */
+    private fun assertStripDimmed(what: String, baseline: Bitmap, strip: Rect, level: Int) {
+        val fraction = Dimming.awaitFraction(strip) { x, y -> Dimming.dimmedPixel(baseline.getPixel(x, y), level) }
+        Log.i(TAG, "(a) $what $strip: fraction $fraction")
+        assertTrue(
+            "$what: only ${"%.2f".format(fraction)} of its pixels match baseline x (1 - ${Dimming.alphaOf(level)}) (+/-8): the bar is not dimmed",
+            fraction >= Dimming.FRACTION,
+        )
+    }
+
+    /** The status strip, and the navigation strip if the device has one, are dimmed like the app area. */
+    private fun assertBarsDimmed(baseline: Bitmap, level: Int) {
+        val w = baseline.width
+        val h = baseline.height
+        val navHeight = ControlBox.dimen("navigation_bar_height")
+        assertStripDimmed("the status bar strip", baseline, Rect(0, 0, w, ControlBox.dimen("status_bar_height")), level)
+        if (navHeight > 0) {
+            Log.i(TAG, "(a) navigation mode ${navigationMode()}, navigation strip $navHeight px")
+            assertStripDimmed("the navigation bar strip", baseline, Rect(0, h - navHeight, w, h), level)
+        } else {
+            Log.i(TAG, "(a) navigation mode ${navigationMode()}: no navigation strip on this device, assertion skipped")
+        }
+    }
+
     private fun assertLauncherCoverage(portrait: Boolean) {
         Dimming.home()
-        val baseline = ControlBox.screenshot()
+        val baseline = ControlBox.screenshot() // before Bedtime started
         val w = baseline.width
         val h = baseline.height
         assertEquals("the screen did not rotate as expected", portrait, w <= h)
         val area = ControlBox.screenWithoutBars(w, h)
-        val statusStrip = Rect(0, 0, w, ControlBox.dimen("status_bar_height"))
-        val navHeight = ControlBox.dimen("navigation_bar_height")
 
         Dimming.setServiceEnabled(true)
         Dimming.startOn(3)
         Dimming.closeCard()
         Thread.sleep(ControlBox.SETTLE_MS)
-        // The app area (minus the bar strips) dims to the expected pixels at level 3:
+        // The app area dims to the expected pixels at level 3 (unchanged from #126):
         val fraction = Dimming.awaitFraction(area) { x, y -> Dimming.dimmedPixel(baseline.getPixel(x, y), 3) }
         assertTrue(
             "the launcher's app area: only ${"%.2f".format(fraction)} of the pixels match dst x (1 - 0.7) (+/-8)",
             fraction >= Dimming.FRACTION,
         )
-        // The status bar strip is NOT dimmed: compare the dimmed shot with the same scene at
-        // level 10 taken seconds later (the clock may tick over; 0.75 absorbs that).
-        val dimmed = ControlBox.screenshot()
-        Levels.setDimming(10)
-        Thread.sleep(ControlBox.SETTLE_MS)
-        val undimmed = ControlBox.screenshot()
-        val statusBarFraction = Dimming.fractionMatching(dimmed, statusStrip) { x, y -> undimmed.getPixel(x, y) }
-        assertTrue(
-            "the status bar is dimmed too: only ${"%.2f".format(statusBarFraction)} of its pixels are unchanged",
-            statusBarFraction >= 0.75,
-        )
-        if (navHeight > 0) {
-            val navStrip = Rect(0, h - navHeight, w, h)
-            val navFraction = Dimming.fractionMatching(dimmed, navStrip) { x, y -> undimmed.getPixel(x, y) }
-            assertTrue(
-                "the navigation bar is dimmed too: only ${"%.2f".format(navFraction)} of its pixels are unchanged",
-                navFraction >= 0.75,
-            )
-        } else {
-            Log.i(TAG, "(c) no navigation bar on this device (gesture navigation): the bottom area is app content")
-        }
+        // Story #140 (a): the bars dim by the same amount.
+        assertBarsDimmed(baseline, 3)
     }
 
+    // ------------------------------------------------------------------ (b) full-screen app (story #140)
+
+    // passes now (guard): the immersive app is already dimmed over its whole screen, including
+    // the cutout area (the test activity lays out with LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS);
+    // #140 must keep it so once the overlay goes full-display.
     @Test
     fun coverage_fullScreenApp_immersive_wholeScreenDimmed() {
         assertFullScreenAppCoverage(portrait = true)
     }
 
+    // passes now (guard)
     @Test
     fun coverage_fullScreenApp_landscape_wholeScreenDimmed() {
         Dimming.rotateTo(1)
@@ -185,9 +210,8 @@ class DimmingPixelsTest {
         val w = baseline.width
         val h = baseline.height
         assertEquals("the screen did not rotate as expected", portrait, w <= h)
-        // Assumption (the dev's suggestion): the overlay excludes the current window insets; the
-        // test app hides the system bars, so there are no insets to exclude and the whole screen
-        // is dimmed.
+        // The test app hides the system bars and lays out into the cutout: the whole display,
+        // bar strips and cutout area included, must be dimmed.
         val area = Rect(0, 0, w, h)
         Dimming.setServiceEnabled(true)
         Dimming.startOn(3)
@@ -202,6 +226,56 @@ class DimmingPixelsTest {
             "the full-screen app: only ${"%.2f".format(fraction)} of the screen matches dst x (1 - 0.7) (+/-8)",
             fraction >= Dimming.FRACTION,
         )
+    }
+
+    @Test
+    fun fullScreenApp_barsHiddenThenShown_portrait_barsDimmedWhenShown() {
+        assertBarsShownAgainDimmed(portrait = true)
+    }
+
+    @Test
+    fun fullScreenApp_barsHiddenThenShown_landscape_barsDimmedWhenShown() {
+        Dimming.rotateTo(1)
+        assertBarsShownAgainDimmed(portrait = false)
+    }
+
+    /**
+     * Story #140 (b): with Bedtime running, a full-screen app that hides the bars is dimmed over
+     * its whole screen; then the same app is shown with the bars visible, and their strips dim
+     * too. The baseline of the bars-shown scene is taken with the overlay removed (level 10)
+     * before the level goes back to 3.
+     */
+    private fun assertBarsShownAgainDimmed(portrait: Boolean) {
+        Dimming.setServiceEnabled(true)
+        ControlBox.startFullScreenApp()
+        val hiddenBaseline = ControlBox.screenshot()
+        assertEquals("the screen did not rotate as expected", portrait, hiddenBaseline.width <= hiddenBaseline.height)
+        Dimming.startOn(3)
+        Dimming.closeCard()
+        Thread.sleep(ControlBox.SETTLE_MS)
+        assertNotNull(
+            "the test app is not in front after the card closed",
+            device.wait(Until.findObject(By.pkg(ControlBox.TEST_PKG).textStartsWith("touches=")), TIMEOUT),
+        )
+        val whole = Rect(0, 0, hiddenBaseline.width, hiddenBaseline.height)
+        val hidden = Dimming.awaitFraction(whole) { x, y -> Dimming.dimmedPixel(hiddenBaseline.getPixel(x, y), 3) }
+        assertTrue(
+            "bars hidden: only ${"%.2f".format(hidden)} of the whole screen matches baseline x (1 - 0.7) (+/-8)",
+            hidden >= Dimming.FRACTION,
+        )
+        // Show the bars again: a fresh instance of the test app that leaves the bars visible.
+        Levels.setDimming(10)
+        ControlBox.startFullScreenApp(showBars = true)
+        val shownBaseline = ControlBox.screenshot() // overlay removed at level 10
+        Levels.setDimming(3)
+        Thread.sleep(ControlBox.SETTLE_MS)
+        val shownWhole = Rect(0, 0, shownBaseline.width, shownBaseline.height)
+        val shown = Dimming.awaitFraction(shownWhole) { x, y -> Dimming.dimmedPixel(shownBaseline.getPixel(x, y), 3) }
+        assertTrue(
+            "bars shown: only ${"%.2f".format(shown)} of the whole screen matches baseline x (1 - 0.7) (+/-8)",
+            shown >= Dimming.FRACTION,
+        )
+        assertBarsDimmed(shownBaseline, 3)
     }
 
     // ------------------------------------------------------------------ D9
