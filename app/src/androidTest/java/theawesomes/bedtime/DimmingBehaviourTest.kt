@@ -36,6 +36,7 @@ import theawesomes.bedtime.Bedtime.stopText
 class DimmingBehaviourTest {
 
     private val effect = FakeEffect()
+    private val SYSTEMUI = "com.android.systemui"
 
     @Before
     fun setUp() {
@@ -74,6 +75,33 @@ class DimmingBehaviourTest {
         Bedtime.shell("input text Bedtime")
         Bedtime.waitFor("the typed text reached the field", 5_000) {
             device.findObject(By.pkg(ControlBox.TEST_PKG).clazz("android.widget.EditText"))?.text == "Bedtime"
+        }
+    }
+
+    // passes now (guard) - story #140 (c): the overlay now sits over the system bars; a swipe
+    // that starts on the status bar must still reach SystemUI and open the notification shade.
+    // Asserts on the touch getting through (the shade appears), not on the shade being dimmed.
+    @Test
+    fun level3_swipeFromStatusBar_opensNotificationShade_throughTheOverlay() {
+        Dimming.home()
+        Dimming.setServiceEnabled(true)
+        Dimming.startOn(3)
+        Dimming.closeCard()
+        Dimming.waitForOverlay()
+        Thread.sleep(ControlBox.SETTLE_MS)
+        val shade = By.pkg(SYSTEMUI).res(java.util.regex.Pattern.compile("com\\.android\\.systemui:id/(notification_panel|notification_stack_scroller|quick_settings_panel|shade_header|split_shade_status_bar|qs_.*)"))
+        assertFalse("precondition: the shade is not open", device.hasObject(shade))
+        try {
+            assertTrue("openNotification (a swipe from the top edge) failed", device.openNotification())
+            assertTrue(
+                "the swipe from the status bar did not open the notification shade through the overlay",
+                device.wait(Until.hasObject(shade), TIMEOUT),
+            )
+            Log.i(TAG, "(c) the notification shade opened through the overlay")
+        } finally {
+            device.pressBack()
+            device.wait(Until.gone(shade), 5_000)
+            device.pressHome()
         }
     }
 

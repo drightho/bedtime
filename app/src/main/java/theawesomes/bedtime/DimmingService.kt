@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import android.view.WindowInsets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,9 +22,9 @@ import kotlinx.coroutines.launch
 
 /**
  * The dimming overlay (story #126): ONE [WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY]
- * window that darkens the app window area with black at alpha (10 - L) x 10% (decision 4), while
- * the status and navigation bars are left undimmed by excluding the current window insets
- * (decision 3). The window is neither focusable nor touchable, so taps, swipes and typing reach
+ * window that darkens the whole display with black at alpha (10 - L) x 10% (decision 4),
+ * including the status bar, the navigation bar or gesture-handle strip and the display cutout
+ * areas (story #140). The window is neither focusable nor touchable, so taps, swipes and typing reach
  * the app underneath - the reason this mechanism replaces an ordinary overlay (decision 1). At
  * level 10 the window is entirely absent.
  *
@@ -95,11 +94,19 @@ class DimmingService : AccessibilityService() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             alpha = dimmingAlpha(level)
             gravity = Gravity.TOP or Gravity.START
+            // Reach into the cutout area so the window covers the physical screen edges.
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
         val view = overlay
         if (view == null) {
@@ -118,11 +125,7 @@ class DimmingService : AccessibilityService() {
         wm.removeViewImmediate(view)
     }
 
-    /**
-     * The full-screen translucent overlay: paints black inside the current system-bar insets and
-     * leaves the bars' strips transparent. [currentWindowMetrics] is API 30+; below that this
-     * window type has no public insets source, so nothing is excluded (the bars dim too there).
-     */
+    /** The full-screen translucent overlay: paints black over the whole display, bars and cutout included. */
     private inner class OverlayView(context: Context) : View(context) {
 
         private val paint = Paint(android.graphics.Color.BLACK)
@@ -136,24 +139,7 @@ class DimmingService : AccessibilityService() {
             val width = width
             val height = height
             if (width == 0 || height == 0) return
-            val left: Int
-            val top: Int
-            val right: Int
-            val bottom: Int
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val insets = this@DimmingService.wm.currentWindowMetrics.windowInsets
-                    .getInsets(WindowInsets.Type.systemBars())
-                left = insets.left
-                top = insets.top
-                right = insets.right
-                bottom = insets.bottom
-            } else {
-                left = 0
-                top = 0
-                right = 0
-                bottom = 0
-            }
-            val area = overlayContentRect(width, height, left, top, right, bottom)
+            val area = overlayContentRect(width, height, 0, 0, 0, 0)
             content.set(area.left, area.top, area.right, area.bottom)
             invalidate()
         }
@@ -169,19 +155,18 @@ class DimmingService : AccessibilityService() {
 }
 
 /**
- * The four edges of the rectangle the dimming overlay paints (decision 3: the app area dims,
- * the status/navigation bars' strips stay undimmed) - the display minus the current system-bar
- * insets. A pure value type (no Android classes) so the geometry contract is unit-testable on
- * the JVM; see DimmingGeometryTest.
+ * The four edges of the rectangle the dimming overlay paints: the whole display, bars and
+ * cutout areas included (story #140). A pure value type (no Android classes) so the geometry
+ * contract is unit-testable on the JVM; see DimmingGeometryTest.
  */
 internal data class OverlayContent(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
 /**
- * The overlay's content rectangle: the display minus the system-bar insets. Below API 30 this
- * window type has no public insets source, so the service passes zero insets and the bars dim
- * along with the app (a limitation flagged for review; it does not affect the API 37 device the
- * suite runs on). Extracted from OverlayView.refreshInsets so the geometry is unit-testable.
+ * The overlay's content rectangle: always the full display (0, 0, width, height). The inset
+ * arguments are kept for the contract the geometry test pins but are ignored: no bar or cutout
+ * area is excluded.
  */
+@Suppress("UNUSED_PARAMETER")
 internal fun overlayContentRect(
     width: Int,
     height: Int,
@@ -189,4 +174,4 @@ internal fun overlayContentRect(
     insetsTop: Int,
     insetsRight: Int,
     insetsBottom: Int,
-): OverlayContent = OverlayContent(insetsLeft, insetsTop, width - insetsRight, height - insetsBottom)
+): OverlayContent = OverlayContent(0, 0, width, height)
