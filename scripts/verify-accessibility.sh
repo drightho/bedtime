@@ -4,8 +4,11 @@
 # Prints one PASS/FAIL line per check and a summary per criterion; exits 0 only if every
 # criterion passes. Built on scripts/verify-lib.sh:
 #   unit: AccessibilityStateTest (the state decision, JVM) ran and passed;
-#   note: AccessibilityNoteComposableTest (the note above the unchanged explanation and button)
-#         ran and passed in the connected run;
+#   note: AccessibilityNoteComposableTest (the note above the explanation and button; both states
+#         show exactly the approved wording) ran and passed in the connected run;
+#   text: story #142 (c), (d): the screen's text is at most 300 words and 300 characters
+#         (AccessibilityNoteComposableTest) and the installed service reports its description
+#         (AccessibilityDescriptionTest); ran and passed in the same connected run;
 #   a    with the service enabled once, Stop, then a fresh launcher open shows "on", no explanation, no note;
 #   b1   `am kill` after Home (fallback kill -9 with adb root, else SKIPPED, never counted as a
 #        pass): the open shows "on" and the overlay window is back once the card is closed;
@@ -37,7 +40,7 @@ for arg in "$@"; do
         --no-clean-clone) CLEAN_CLONE=0 ;;
         --no-device) DEVICE=0 ;;
         --keep-work) KEEP_WORK=1 ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
         *) echo "unknown option: $arg" >&2; exit 2 ;;
     esac
 done
@@ -51,7 +54,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$(mktemp -d -t verify-accessibility.XXXXXX)"
 LOGDIR="$WORK/logs"
 mkdir -p "$LOGDIR"
-CRITERIA=(unit note a b1 b2 b3 c e)
+CRITERIA=(unit note text a b1 b2 b3 c e)
 # shellcheck source=scripts/verify-lib.sh
 source "$REPO/scripts/verify-lib.sh"
 
@@ -66,8 +69,8 @@ fi
 SERVICE="$APP_ID/.DimmingService"
 
 # The strings pinned by the story (word for word).
-export NOTE_TEXT="Android switched the Bedtime accessibility service off, which happens when the app is force-stopped (swiping it away on some phones, Force stop, battery cleaners). Enable it again."
-export EXPL_TEXT="Bedtime dims your screen with an overlay that stays on top of other apps. To draw that overlay, the Bedtime accessibility service must be enabled in the system Accessibility settings. Bedtime does not start until you enable it."
+export NOTE_TEXT="The Bedtime service was turned off. This can happen when the app is force-stopped."
+export EXPL_TEXT="To dim your screen, turn on the Bedtime service in the system Accessibility settings."
 export ON_TEXT="Bedtime is on"
 
 UNIT_TESTS=(
@@ -80,7 +83,8 @@ UNIT_TESTS=(
     guard_isAccessibilityServiceEnabled_unchanged
 )
 declare -A CONNECTED=(
-    [note]="AccessibilityNoteComposableTest#dropped_showsTheNote_asSeparateElement_aboveExplanation_aboveButton AccessibilityNoteComposableTest#dropped_keepsExplanationAndButtonUnchanged_andTheButtonStillOpensSettings AccessibilityNoteComposableTest#guard_needAccessibility_showsNoNote AccessibilityNoteComposableTest#guard_onState_showsNoNote AccessibilityNoteComposableTest#guard_explainNotifications_showsNoNote"
+    [note]="AccessibilityNoteComposableTest#dropped_showsTheNote_asSeparateElement_aboveExplanation_aboveButton AccessibilityNoteComposableTest#dropped_showsExactlyNoteExplanationButton_andTheButtonStillOpensSettings AccessibilityNoteComposableTest#needAccessibility_showsExactlyExplanationAndButton_withoutTheNote AccessibilityNoteComposableTest#guard_onState_showsNoNote AccessibilityNoteComposableTest#guard_explainNotifications_showsNoNote"
+    [text]="AccessibilityNoteComposableTest#dropped_noteExplanationAndButton_areAtMost300WordsAnd300Characters AccessibilityDescriptionTest#installedDimmingService_reportsTheDescription"
     [e]="AccessibilityPermissionTest#withoutAccessibility_explains_offersSettings_doesNotStart_thenStartsAfterGrant AccessibilityPermissionTest#revokeWhileRunning_noCrash_serviceSurvives_explainsOnNextOpen_regantResumes ControlBoxComposableTest#explanationStates_insideCard_withoutSliders ControlBoxComposableTest#onState_twoLevelSliders_withLabelRows"
 )
 
@@ -93,7 +97,7 @@ if gradle assembleDebug assembleDebugAndroidTest --warning-mode all >"$LOGDIR/as
     BUILD_OK=1; info "app and test APKs built"
 else
     BUILD_OK=0
-    for c in unit note a b1 b2 b3 c e; do fail "$c" "app and test APKs build (see $LOGDIR/assemble.log)"; done
+    for c in unit note text a b1 b2 b3 c e; do fail "$c" "app and test APKs build (see $LOGDIR/assemble.log)"; done
     grep -E '^e: |error:' "$LOGDIR/assemble.log" | head -10 | sed 's/^/      /'
 fi
 
@@ -131,14 +135,14 @@ fi
 section "Device: emulator $AVD"
 DEVICE_OK=0
 if [[ "$DEVICE" == 0 ]]; then
-    for c in note a b1 b2 b3 c e; do fail "$c" "device steps not run (--no-device)"; done
+    for c in note text a b1 b2 b3 c e; do fail "$c" "device steps not run (--no-device)"; done
 elif [[ "$BUILD_OK" == 1 ]] && ensure_emulator >"$LOGDIR/ensure-emulator.log" 2>&1; then
     sed 's/^/  /' "$LOGDIR/ensure-emulator.log"
     export ANDROID_SERIAL="$SERIAL"
     DEVICE_OK=1
 elif [[ "$BUILD_OK" == 1 ]]; then
     sed 's/^/  /' "$LOGDIR/ensure-emulator.log"
-    for c in note a b1 b2 b3 c e; do fail "$c" "emulator $AVD is running and booted"; done
+    for c in note text a b1 b2 b3 c e; do fail "$c" "emulator $AVD is running and booted"; done
 fi
 
 STEP=0
@@ -260,12 +264,12 @@ if [[ "$DEVICE_OK" == 1 ]]; then
     "$ADB" logcat -c >/dev/null 2>&1
 
     # ------------------------------------------------------------- connected run (the composable tests, (e) tests)
-    section "(note)(e) ./gradlew connectedDebugAndroidTest"
+    section "(note)(text)(e) ./gradlew connectedDebugAndroidTest"
     rm -rf "$SRC/app/build/outputs/androidTest-results"
     if connected_run "$LOGDIR/connected.log"; then info "connectedDebugAndroidTest succeeded"
     else info "connectedDebugAndroidTest FAILED (see $LOGDIR/connected.log)"; fi
     RES="$SRC/app/build/outputs/androidTest-results/connected"
-    for c in note e; do
+    for c in note text e; do
         for t in ${CONNECTED[$c]}; do
             out="$(junit_passed "$RES" "$APP_ID.$t" 2>&1)"
             if [[ "$out" == passed ]]; then pass "$c" "$t passed"; else fail "$c" "$t passed, not skipped ($out)"; fi
