@@ -15,24 +15,27 @@ import theawesomes.bedtime.Bedtime.device
  * Story #139 helpers (agreed with the dev). Names pinned for the implementation:
  *  - string resource `accessibility_dropped_note` with exactly [NOTE];
  *  - test tag [NOTE_TAG] on the note's Text, a separate element above the explanation (the
- *    existing `accessibility_permission_explanation` text and `open_accessibility_settings`
- *    button are unchanged);
+ *    `accessibility_permission_explanation` text and the `open_accessibility_settings`
+ *    button);
  *  - `ScreenState.NeedAccessibilityDropped` (a nested data object);
  *  - the prefs key [WAS_ENABLED_KEY] (boolean) in the "bedtime" prefs file.
+ *
+ * Story #142 replaced the wording of the note and the explanation and added
+ * [SERVICE_DESCRIPTION] (string resource `accessibility_service_description`).
  */
 object A11y {
-    /** The note, word for word as the story's decision gives it. */
-    const val NOTE = "Android switched the Bedtime accessibility service off, which happens when the app is " +
-        "force-stopped (swiping it away on some phones, Force stop, battery cleaners). Enable it again."
+    /** The note, as story #142's approved wording gives it. */
+    const val NOTE = "The Bedtime service was turned off. This can happen when the app is force-stopped."
     const val NOTE_RES = "accessibility_dropped_note"
     const val NOTE_TAG = "accessibilityDroppedNote"
     const val WAS_ENABLED_KEY = "accessibility_was_enabled"
 
-    /** The unchanged #126 explanation and button, word for word (pins "unchanged"). */
-    const val EXPLANATION = "Bedtime dims your screen with an overlay that stays on top of other apps. To draw that " +
-        "overlay, the Bedtime accessibility service must be enabled in the system Accessibility settings. " +
-        "Bedtime does not start until you enable it."
+    /** The explanation (#142's approved wording) and the #126 button label. */
+    const val EXPLANATION = "To dim your screen, turn on the Bedtime service in the system Accessibility settings."
     const val OPEN_SETTINGS = "Open accessibility settings"
+
+    /** What the service is given to report as its description to Android (#142). */
+    const val SERVICE_DESCRIPTION = "Dims the screen below its lowest brightness while Bedtime is on."
 
     /** `ScreenState.NeedAccessibilityDropped`, by reflection so the tests compile before it exists. */
     fun droppedState(): ScreenState {
