@@ -2,6 +2,7 @@
 <!-- Story #126: the dimming overlay needs only window-state events, which is also the signal
      that re-queries the window insets (rotation, bars shown or hidden). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/accessibility_service_description"
     android:accessibilityEventTypes="typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="100"
